@@ -1,0 +1,18 @@
+{
+  "resource": "Nivea Multilingual 24",
+  "source_sha256": {
+    "SC": "e2bc8a2e7f37474b774fff8db758681ece40bb6947a90d571bce9dd60671a8e4",
+    "JP": "40d1b760d1135539f6b6e0ee2b9f415de6d97576f7676840b06306c7c190c074",
+    "Latin": "56a45233d29f11b4dfb86d248e921939d115778f87325e7ae8cc108383d6664d"
+  },
+  "glyphs": 5432,
+  "japanese_variants": 1770,
+  "bitmap_bytes": 1954370,
+  "record_bytes": 115232,
+  "composition_pairs": 112,
+  "unicode": "15.0.0",
+  "pillow": "13.0.0",
+  "freetype": "2.14.3",
+  "fonttools": "4.69.1",
+  "size": 24
+}

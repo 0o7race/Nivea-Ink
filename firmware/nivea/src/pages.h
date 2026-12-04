@@ -1,0 +1,121 @@
+#pragma once
+#include "canvas.h"
+#include "navigation.h"
+#include "resources.h"
+#include "services.h"
+
+// Borrowed immutable snapshots. Producers retain storage until the next update.
+// -1 means unavailable; zero is a real, reportable value.
+struct DayUsage {
+    const char *date = nullptr;
+    int64_t tokens = -1;
+};
+struct Usage {
+    double fiveHour = -1, weekly = -1;
+    int64_t yesterday = -1, today = -1, sevenDays = -1, lifetime = -1;
+    DayUsage daily[7]{};
+};
+struct ResetReading {
+    int localMinute = -1; // Minute of day in UTC+8. -1 means unavailable.
+    int64_t remainingMinutes = -1; // Zero is due; positive values round up.
+    bool cached = false;
+};
+struct Message {
+    Text task, status, summary, detail;
+    Text id, occurredAt;
+};
+struct Music {
+    Text title, artist;
+    const char *playback = nullptr;
+    Text source;
+};
+constexpr int MaxAgendaEntries = 64;
+struct AgendaItem {
+    Text title;
+    int16_t minute; // Beijing display minute, or -1 for an all-day event.
+};
+constexpr unsigned MaxRepositories = 8;
+struct Repository {
+    Text id, description, language, activityAt, commit, release;
+    int64_t stars = -1, forks = -1;
+    Repository() = default;
+    Repository(Text id, Text desc, Text lang, Text activity, Text commit, Text release,
+               int64_t stars, int64_t forks)
+        : id(id), description(desc), language(lang), activityAt(activity), commit(commit),
+          release(release), stars(stars), forks(forks) {}
+};
+struct GitHubData {
+    Text account;
+    const char *state = "unconfigured";
+    const Repository *rows = nullptr;
+    int count = 0;
+    int64_t owned = -1, stars = -1, forks = -1;
+    bool partial = false;
+};
+struct ForecastDay {
+    const char *date = nullptr;
+    const char *code = nullptr;
+    Text description;
+    const char *range = nullptr, *rain = nullptr;
+};
+constexpr int MaxNewsItems = 20;
+struct NewsItem {
+    Text title, source, category, summary, url, language;
+    const char *publishedAt;
+};
+struct NewsData {
+    const NewsItem *rows = nullptr;
+    int count = 0;
+    const char *status = nullptr, *updatedAt = nullptr;
+    bool cached = false;
+};
+struct ProductData {
+    NewsData news;
+    ResetReading nextReset;
+    GitHubData github;
+    const char *githubCache = "RAM only";
+    const char *cacheMount = "Not checked";
+    unsigned nvsFreeEntries = 0;
+    Usage usage;
+    int64_t localTodayTokens = -1;
+    const Message *messages = nullptr;
+    int messageCount = 0;
+    Text currentTask;
+    const char *quotaQuality = nullptr;
+    bool phoneData = false;
+    Music music;
+    const char *quotaStamp = nullptr;
+    const char *footer[int(Page::Count)]{};
+    const char *wifi = "Not configured", *bridge = "Not connected";
+    const char *agenda = nullptr, *weather = nullptr;
+    Text nextAgenda;
+    int64_t nextAgendaAt = 0;
+    const char *nextAgendaTime = nullptr;
+    const char *agendaNotice = nullptr;
+    Text weatherPlace;
+    const char *weatherCondition = nullptr;
+    const char *weatherMetrics[2]{};
+    const char *weatherStamp = nullptr;
+    ForecastDay forecast[5]{};
+    int forecastCount = 0;
+    const AgendaItem *events = nullptr;
+    int eventCount = 0;
+    const ArtResources *art = nullptr;
+    unsigned frameIndex = 0;
+    RtcReading rtc;
+    bool busReady = false, touchReady = false;
+    unsigned internalFree = 0, spiramFree = 0, refreshes = 0;
+    unsigned internalMin = 0, spiramMin = 0, internalBlock = 0, spiramBlock = 0;
+    unsigned fsFree = 0, queued = 0, queuePeak = 0, restored = 0, displayFaults = 0;
+    bool fsMounted = false, nvsCache = false;
+    bool memorySampled = false;
+    const char *log[6]{};
+    unsigned logCount = 0;
+    uint32_t revision[int(Page::Count)]{};
+    void changed(Page p) { ++revision[int(p)]; }
+    void record(const char *message);
+};
+void drawPage(Canvas &canvas, const Navigation &nav, const ProductData &data);
+void reconcileDetails(Navigation &, const ProductData &);
+void rememberPresentedRows(Navigation &, const ProductData &);
+bool interact(Navigation &nav, Gesture event, const ProductData &data);

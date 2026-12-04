@@ -1,0 +1,18 @@
+M8.6-03 targeted software verification, synthetic localhost and original H716 host code.
+
+test_bearer_and_independent_observation (test_device_today.DeviceTodayTests.test_bearer_and_independent_observation) ... ok
+test_h716_projection_over_bearer_loopback (test_device_today.DeviceTodayTests.test_h716_projection_over_bearer_loopback) ... ok
+test_missing_expired_and_utc_midnight (test_device_today.DeviceTodayTests.test_missing_expired_and_utc_midnight) ... ok
+test_account_positive_and_explicit_zero_win_even_if_cached (test_usage_today.UsageTodayTests.test_account_positive_and_explicit_zero_win_even_if_cached) ... ok
+test_beijing_0800_starts_new_display_day (test_usage_today.UsageTodayTests.test_beijing_0800_starts_new_display_day) ... ok
+test_foreign_account_statistics_day_is_not_relabelled_utc (test_usage_today.UsageTodayTests.test_foreign_account_statistics_day_is_not_relabelled_utc) ... ok
+test_local_observation_expires_on_the_same_utc_day (test_usage_today.UsageTodayTests.test_local_observation_expires_on_the_same_utc_day) ... ok
+test_missing_or_invalid_local_observation_keeps_empty_display (test_usage_today.UsageTodayTests.test_missing_or_invalid_local_observation_keeps_empty_display) ... ok
+test_opt_in_is_bearer_protected_and_v1_account_payload_is_unchanged (test_usage_today.UsageTodayTests.test_opt_in_is_bearer_protected_and_v1_account_payload_is_unchanged) ... ok
+test_source_switches_in_both_directions_without_changing_history (test_usage_today.UsageTodayTests.test_source_switches_in_both_directions_without_changing_history) ... ok
+test_valid_same_day_local_observation_supplies_null_or_absent_account (test_usage_today.UsageTodayTests.test_valid_same_day_local_observation_supplies_null_or_absent_account) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 1.777s
+
+OK

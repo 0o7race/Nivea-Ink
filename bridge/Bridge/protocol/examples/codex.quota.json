@@ -1,0 +1,16 @@
+{
+  "type": "codex.quota",
+  "schemaVersion": 1,
+  "source": "computer",
+  "updatedAt": "2026-11-28T15:00:00+08:00",
+  "data": {
+    "fiveHour": {
+      "remainingPercent": 74,
+      "resetAt": "2026-11-28T18:00:00+08:00"
+    },
+    "weekly": {
+      "remainingPercent": 42,
+      "resetAt": "2026-12-01T09:00:00+08:00"
+    }
+  }
+}

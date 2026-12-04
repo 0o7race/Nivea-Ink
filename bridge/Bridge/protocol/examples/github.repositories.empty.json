@@ -1,0 +1,15 @@
+{
+  "type": "github.repositories",
+  "schemaVersion": 1,
+  "source": "computer",
+  "updatedAt": "2026-11-28T07:00:00.000+00:00",
+  "data": {
+    "state": "ready",
+    "account": "example-owner",
+    "owned": 0,
+    "stars": 0,
+    "forks": 0,
+    "repositories": [],
+    "partial": false
+  }
+}

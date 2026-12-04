@@ -1,0 +1,714 @@
+#include "sync_view.h"
+#include <sstream>
+// Compile with the mock headers and the real product UI, display and application.
+#include <Arduino.h>
+#include <epd_driver.h>
+#include <esp_heap_caps.h>
+#include "application.h"
+#include "input.h"
+#include "display.h"
+#include "layout.h"
+#include "typography_samples.h"
+#include <cassert>
+#include <vector>
+#include <string>
+#include <fstream>
+#include <algorithm>
+
+namespace {
+uint8_t *frame = nullptr;
+uint32_t ticks = 0;
+unsigned draws = 0, samples = 0, allocations = 0;
+bool hasPsram = true, failAlloc = false;
+std::string panel;
+bool pending = false;
+InputEvent queued;
+RtcReading rtc;
+} // namespace
+size_t heap_caps_get_minimum_free_size(unsigned) { return 40960; }
+size_t heap_caps_get_largest_free_block(unsigned) { return 32768; }
+namespace BridgeClient { void loadDisplayFaults(ProductData &) {} void recordDisplayFault(ProductData &ui) { ++ui.displayFaults; } void sampleDiagnostics(ProductData &) {} void begin(ProductData &) {} void poll(ProductData &,uint32_t) {} }
+TestSerial Serial;
+uint32_t millis() { return ticks; }
+void delay(unsigned n) { ticks += n; }
+bool psramFound() { return hasPsram; }
+void *ps_malloc(size_t n) {
+    assert(n == Canvas::FrameBytes);
+    ++allocations;
+    frame = failAlloc ? nullptr : static_cast<uint8_t *>(std::malloc(n));
+    return frame;
+}
+size_t heap_caps_get_free_size(unsigned flags) {
+    assert(flags == (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) ||
+           flags == (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    ++samples;
+    return 65432;
+}
+bool pipelineReady = true, failDraw = false;
+bool epd_pipeline_ready() { return pipelineReady; }
+void epd_init() {}
+void epd_poweron() {
+    assert(panel.empty());
+    panel = "on";
+}
+void epd_clear() {
+    assert(panel == "on");
+    panel += " clear";
+}
+Rect epd_full_screen() { return {960, 540}; }
+void epd_draw_grayscale_image(Rect r, uint8_t *p) {
+    assert(panel == "on clear" && r.w == 960 && r.h == 540 && p == frame);
+    panel += " draw";
+    ++draws;
+    if (failDraw) pipelineReady = false;
+}
+void epd_poweroff() {
+    assert(panel == "on clear draw");
+    panel.clear();
+}
+class TwoWire {};
+bool Services::begin() { return true; }
+TwoWire &Services::bus() {
+    static TwoWire bus;
+    return bus;
+}
+RtcReading Services::readRtc() { return rtc; }
+bool Input::begin(TwoWire &, bool, int w, int h) { return w == 960 && h == 540; }
+bool Input::poll(InputEvent &e) {
+    if (!pending)
+        return false;
+    pending = false;
+    e = queued;
+    return true;
+}
+void setup();
+void loop();
+
+namespace {
+void send(InputKind kind, int count, int x = 0, int y = 0) {
+    queued = {};
+    queued.kind = kind;
+    queued.count = count;
+    queued.points[0] = {int16_t(x), int16_t(y)};
+    pending = true;
+    ticks += 60;
+    loop();
+}
+void mixedText() {
+    using namespace TypographySamples;
+    for (uint32_t codepoint : {uint32_t(U'中'), uint32_t(U'文'), uint32_t(U'都'),
+                               uint32_t(U'東'), uint32_t(U'カ'), uint32_t(U'。'),
+                               uint32_t(U'％'), uint32_t(U'℃'), uint32_t(U'…')}) {
+        Glyph glyph;
+        assert(ProductFont.lookup(codepoint, glyph) && glyph.width > 0 && glyph.advance > 0);
+    }
+    Glyph glyph;
+    assert(!ProductFont.lookup(U'𠮷', glyph) && !ProductFont.lookup(U'😀', glyph));
+    std::vector<uint8_t> actual(Canvas::FrameBytes, 255), expected(actual);
+    Canvas a(actual.data()), b(expected.data());
+    TextStyle style;
+    style.size = 24;
+    style.lineHeight = 30;
+    style.wrap = true;
+    auto compare = [&](Text unicode, Text equivalent, Box box) {
+        std::fill(actual.begin(), actual.end(), 255);
+        std::fill(expected.begin(), expected.end(), 255);
+        a.text(box, unicode, style);
+        b.text(box, equivalent, style);
+        assert(actual == expected);
+        assert(std::any_of(actual.begin(), actual.end(), [](uint8_t v) { return v != 255; }));
+    };
+    const char nul[] = "A\0B";
+    compare({nul, sizeof(nul) - 1}, "A?B", {0, 0, 110, 60});
+    compare(u8"A😀B", "A?B", {0, 0, 110, 60});
+    compare(u8"A👩‍💻B", "A?B", {0, 0, 110, 60});
+    compare(u8"A𠮷B", "A?B", {0, 0, 110, 60});
+    compare(u8"Cafe\u0301", u8"Café", {0, 0, 110, 60});
+    compare("A\xe4\xb8", "A?", {0, 0, 110, 60});
+    compare("A\xed\xa0\x80" "B", "A?B", {0, 0, 110, 60});
+    compare("A\r\nB\tC", "A\nB C", {0, 0, 110, 60});
+    compare(u8"甲乙，丙", u8"甲\n乙，\n丙", {0, 0, 48, 90});
+    compare(u8"甲（乙）", u8"甲\n（乙）", {0, 0, 72, 60});
+    assert(a.measure(u8"中文", style) == 48);
+    style.tabular = true;
+    assert(a.measure("09:08", style) == a.measure("19:18", style));
+    assert(a.measure("11.1%", style) == a.measure("88.8%", style));
+    compare(u8"Noe\u0308l, franc\u0327ais, me\u0302me", u8"Noël, français, même", {0,0,480,60});
+    compare(u8"カ\u3099ハ\u309A", u8"ガパ", {0,0,200,60});
+    Glyph regional, defaultGlyph;
+    assert(JapaneseProductFont.lookup(U'骨', regional) && ProductFont.lookup(U'骨', defaultGlyph));
+    assert(regional.alpha != defaultGlyph.alpha);
+    Text ja = u8"骨"; ja.language = TextLanguage::Japanese;
+    std::fill(actual.begin(), actual.end(), 255);
+    std::fill(expected.begin(), expected.end(), 255);
+    a.text({0,0,48,48}, ja, style); b.text({0,0,48,48}, u8"骨", style);
+    assert(actual != expected);
+    for (char32_t cp : std::u32string(U"晴天 — 周杰伦正在执行任务，预计稍后完成。甘肃省兰州市榆中县Kingdom Fall — Claire WyndhamCodex task completed successfully.幾億光年 — Omoinotakeまつり — 藤井風晩餐歌 — tuki.こんにちは、今日もよろしくお願いします。La Bohème — Charles AznavourHier encoreJe t’aime, même après toutes ces années.Cœur, Noël, français, œuvre, déjà vu."))
+        assert(ProductFont.lookup(cp, defaultGlyph) && JapaneseProductFont.lookup(cp, regional));
+    const char *samples[] = {u8"晴天 — 周杰伦", u8"正在执行任务，预计稍后完成。", u8"甘肃省兰州市榆中县", u8"Kingdom Fall — Claire Wyndham", u8"Codex task completed successfully.", u8"幾億光年 — Omoinotake", u8"まつり — 藤井風", u8"晩餐歌 — tuki.", u8"こんにちは、今日もよろしくお願いします。", u8"La Bohème — Charles Aznavour", u8"Hier encore", u8"Je t’aime, même après toutes ces années.", u8"Cœur, Noël, français, œuvre, déjà vu.", u8"北京 祭り Noël 50% LIVE", "Plain English", Chinese, Mixed, City, Japanese, Symbols, Narrow,
+        Title, Artist, Summary, Event, u8"零 0.0% / 100.0%"};
+    for (auto sample : samples) {
+        for (int width : {98, 212, 326}) {
+            std::fill(actual.begin(), actual.end(), 255);
+            style.ellipsize = true;
+            a.text({12, 12, width, 60}, sample, style);
+            int ink = 0;
+            for (int y = 0; y < 540; ++y)
+                for (int x = 0; x < 960; ++x)
+                    if (a.sample(x, y) != 15) {
+                        assert(x >= 12 && x < 12 + width && y >= 12 && y < 72);
+                        ++ink;
+                    }
+            assert(ink > 0 && Canvas::lineCount(sample, width, style) > 0);
+        }
+    }
+    style.wrap = false;
+    style.ellipsize = true;
+    compare(u8"客户端状态记录", u8"客户…", {0, 0, 72, 30});
+    std::puts("PASS CJK, Latin, mixed glyphs, fullwidth punctuation, numerals, Kana, long and narrow text, ellipsis, NUL and fallback");
+}
+void geometry() {
+    static_assert(Canvas::FrameBytes == 259200, "frame size");
+    std::vector<uint8_t> guard(Canvas::FrameBytes + 2, 0xff);
+    Canvas c(guard.data() + 1);
+    c.pixel(0, 0, 3);
+    c.pixel(1, 0, 10);
+    assert(guard[1] == 0xa3);
+    c.clip = {2, 2, 4, 4};
+    c.fill({-5, -5, 100, 100}, 5);
+    c.line(-10, -10, 20, 20, 0);
+    assert(c.sample(2, 2) == 0 && c.sample(2, 3) == 5 && c.sample(6, 6) == 15);
+    c.clip = {0, 0, 960, 540};
+    c.border({958, 538, 10, 10}, 2);
+    c.line(-1000000000, 20, 1000000000, 20, 3);
+    assert(c.sample(959, 20) == 3);
+    assert(guard.front() == 255 && guard.back() == 255 && c.sample(958, 539) == 2);
+    uint8_t bytes[] = {0x1f, 0xa0};
+    ImageView image{bytes, 2, 3, 1, 2, Format::Gray4};
+    assert(c.image({-1, 10, 4, 2}, image, {1, 0, 2, 1}));
+    assert(c.sample(0, 10) == 15 && c.sample(1, 10) == 10 && c.sample(2, 11) == 10);
+    image.length = 1;
+    assert(!c.image({0, 0, 2, 1}, image, {0, 0, 2, 1}));
+    uint8_t mono = 0x80;
+    image = {&mono, 1, 2, 1, 1, Format::Mono1};
+    c.image({0, 10, 2, 1}, image, {0, 0, 2, 1});
+    assert(c.sample(0, 10) == 15 && c.sample(1, 10) == 0);
+    uint8_t rgb[] = {255, 0, 0, 0, 255, 0};
+    image = {rgb, 6, 2, 1, 6, Format::RGB888};
+    c.image({0, 10, 2, 1}, image, {0, 0, 2, 1});
+    assert(c.sample(0, 10) == 5 && c.sample(1, 10) == 9);
+    uint8_t mid = 127;
+    image = {&mid, 1, 1, 1, 1, Format::Gray8};
+    c.image({0, 10, 10, 8}, image, {0, 0, 1, 1}, Tone::Threshold);
+    assert(c.sample(0, 10) == 0);
+    c.image({0, 10, 10, 8}, image, {0, 0, 1, 1}, Tone::Diffuse);
+    int white = 0;
+    for (int y = 10; y < 18; ++y)
+        for (int x = 0; x < 10; ++x)
+            white += c.sample(x, y) == 15;
+    assert(white >= 32 && white <= 48);
+    TextStyle t;
+    t.tabular = true;
+    t.wrap = true;
+    assert(c.measure("111", t) == c.measure("888", t));
+    assert(Canvas::lineCount("one two three", 45, t) > 1);
+    std::fill(guard.begin(), guard.end(), 255);
+    t.align = Align::Right;
+    t.bold = true;
+    t.spacing = 2;
+    c.text({8, 8, 50, 45}, "Long clipped paragraph", t);
+    int ink = 0;
+    for (int y = 0; y < 60; ++y)
+        for (int x = 0; x < 100; ++x)
+            if (c.sample(x, y) != 15) {
+                assert(x >= 8 && x < 58 && y >= 8 && y < 53);
+                ++ink;
+            }
+    assert(ink && guard.front() == 255 && guard.back() == 255);
+}
+void navigation() {
+    Navigation n;
+    ProductData d;
+    int seen = 0;
+    for (int size : {4, 5, 5}) {
+        assert(!n.adjacent(-1));
+        for (int i = 0; i < size; ++i) {
+            assert(int(n.page) == seen++);
+            if (i + 1 < size)
+                assert(n.adjacent(1));
+        }
+        assert(!n.adjacent(1));
+        n.advanceSection();
+    }
+    assert(seen == 14 && n.page == Page::Overview);
+    assert(Routes[int(Page::GitHub)].section == Section::Work && Routes[int(Page::News)].section == Section::Life);
+    n.open(Page::GitHub); assert(!n.adjacent(1)); n.advanceSection(); assert(n.page == Page::Today);
+    n.open(Page::News); assert(!n.adjacent(1)); n.advanceSection(); assert(n.page == Page::Device);
+    n.open(Page::Overview);
+    GestureReader g;
+    auto contact = [&](int a, int b, unsigned endTime, unsigned count = 1) {
+        g.sample(1, 100, 100, 0);
+        g.sample(count, a, b, 50);
+        return g.sample(0, 0, 0, endTime).kind;
+    };
+    assert(contact(190, 107, 150) == GestureKind::Right &&
+           contact(30, 102, 150) == GestureKind::Left);
+    assert(contact(102, 30, 150) == GestureKind::Up && contact(101, 160, 150) == GestureKind::Down);
+    assert(contact(103, 102, 200) == GestureKind::Tap &&
+           contact(103, 102, 1000) == GestureKind::None);
+    assert(contact(190, 190, 150) == GestureKind::None &&
+           contact(201, 100, 150, 2) == GestureKind::None);
+    n.open(Page::Hardware);
+    assert(interact(n, {GestureKind::Up, 0, 0}, d) && n.scroll == 1);
+    n.open(Page::Feed);
+    assert(!interact(n, {GestureKind::Tap, 100, 220}, d));
+    static Message messages[5];
+    for (auto &m : messages)
+        m = {"Sample", "ERROR", "Summary", "Details"};
+    d.messages = messages;
+    d.messageCount = 5;
+    assert(interact(n, {GestureKind::Up, 0, 0}, d) && n.scroll == 1);
+    assert(interact(n, {GestureKind::Tap, 100, 220}, d) && n.detail == 1);
+    assert(!interact(n, {GestureKind::Tap, 100, 400}, d));
+    assert(interact(n, {GestureKind::Tap, 820, 145}, d) && n.detail == -1);
+    n.open(Page::Maintenance);
+    assert(!interact(n, {GestureKind::Tap, 100, 370}, d));
+    d.record("Test event");
+    assert(interact(n, {GestureKind::Tap, 100, 370}, d) && n.detail == 0);
+    assert(interact(n, {GestureKind::Tap, 820, 145}, d) && n.detail == -1);
+}
+void saveFrame(const std::string &path, const uint8_t *pixels) {
+    std::ofstream pgm(path, std::ios::binary);
+    pgm << "P5\n960 540\n255\n";
+    for (size_t i = 0; i < Canvas::FrameBytes; ++i) {
+        pgm.put(char((pixels[i] & 15) * 17));
+        pgm.put(char((pixels[i] >> 4) * 17));
+    }
+    assert(pgm.good());
+}
+void pages(const char *folder) {
+    std::vector<uint8_t> mem(Canvas::FrameBytes);
+    Canvas c(mem.data());
+    Navigation n;
+    ProductData d;
+    d.art = &localArt();
+    std::vector<uint32_t> hashes;
+    for (int i = 0; i < int(Page::Count); ++i) {
+        std::fill(mem.begin(), mem.end(), 255);
+        n.open(Page(i));
+        drawPage(c, n, d);
+        uint32_t hash = 2166136261u;
+        for (auto v : mem)
+            hash = (hash ^ v) * 16777619u;
+        assert(std::find(hashes.begin(), hashes.end(), hash) == hashes.end());
+        hashes.push_back(hash);
+        if (folder) saveFrame(std::string(folder) + "/" + std::to_string(i) + ".pgm", mem.data());
+    }
+    n.open(Page::Overview);
+    std::fill(mem.begin(), mem.end(), 255);
+    drawPage(c, n, d);
+    auto empty = mem;
+    d.usage.today = 0;
+    std::fill(mem.begin(), mem.end(), 255);
+    drawPage(c, n, d);
+    assert(mem != empty);
+
+    using namespace TypographySamples;
+    const std::string longTitle = std::string(Title) + " / " + Title + " / " + Title;
+    Message messages[] = {
+        {longTitle.c_str(), "progress", Summary, Summary, "feed-1", "2026-12-02T10:30:00+08:00"},
+        {Mixed, "completed", Chinese, Chinese, "feed-2", "2026-12-02T09:55:00+08:00"},
+        {Narrow, "error", Symbols, Symbols, "feed-3", "2026-12-02T08:15:00+08:00"}
+    };
+    const std::string longEvent = std::string(Event) + Event + Event + Event;
+    AgendaItem agenda[] = {{Event, 9 * 60}, {longEvent.c_str(), 10 * 60},
+        {Japanese, -1}, {Narrow, 17 * 60}, {Chinese, 19 * 60}};
+    d.currentTask = longTitle.c_str();
+    d.messages = messages;
+    d.messageCount = 3;
+    d.music = {u8"幾億光年 · La Bohème / 晴天 — Live Session", u8"Omoinotake / 藤井風 / 周杰伦", "playing", "Windows Audio"};
+    d.events = agenda;
+    d.eventCount = 5;
+    d.weatherPlace = City;
+    d.weather = u8"18.4 ℃";
+    d.weatherPlace = u8"兰州附近";
+    d.weatherMetrics[0] = u8"体感 17 ℃   湿度 56%   风速 8 km/h";
+    d.weatherMetrics[1] = u8"降水 5%   最高 19 ℃   最低 6 ℃";
+    d.weatherStamp = "live / updated 09:00 UTC+8";
+    d.forecastCount = 5;
+    d.forecast[0] = {"12-03", "clear", u8"晴", u8"18 / 6 ℃", u8"降水 0%"};
+    d.forecast[1] = {"12-04", "partly_cloudy", u8"少云", u8"17 / 8 ℃", u8"降水 5%"};
+    d.forecast[2] = {"12-05", "rain", u8"雨", u8"14 / 7 ℃", u8"降水 80%"};
+    d.forecast[3] = {"12-06", "fog", u8"雾", u8"13 / 7 ℃", u8"降水 20%"};
+    d.forecast[4] = {"12-07", "snow", u8"雪", u8"9 / -2 ℃", u8"降水 60%"};
+    d.weatherCondition = "partly_cloudy";
+    d.rtc.valid = true;
+    d.rtc.year = 2026;
+    d.rtc.month = 12;
+    d.rtc.day = 2;
+    d.rtc.hour = 9;
+    d.rtc.minute = 8;
+    d.usage.fiveHour = 100;
+    d.usage.weekly = 42;
+    d.usage.yesterday = 965480;
+    const char *days[] = {"2026-11-25","2026-11-26","2026-11-27","2026-11-28",
+                          "2026-11-29","2026-11-30","2026-12-01"};
+    for (int i = 0; i < 7; ++i) {
+        d.usage.daily[i].date = days[i];
+        d.usage.daily[i].tokens = i == 2 ? -1 : i == 3 ? 0 : (i % 3 + 1) * 1000;
+    }
+    d.quotaQuality = "stale";
+    d.quotaStamp = "12-02 09:30";
+    d.footer[int(Page::Overview)] = "Quota stale  Usage no_data  Feed stale  Music live";
+    d.footer[int(Page::Feed)] = "stale / updated 12-02 09:30 UTC+8";
+    d.footer[int(Page::Music)] = "live / updated 12-02 09:00 UTC+8";
+    d.touchReady = d.busReady = true;
+    d.memorySampled = false; // Screen evidence has no target heap measurement.
+    Repository repos[] = {
+        {"example-long-repository-name-for-electronic-paper-layout-regression", u8"中文 Hello 世界 · 幾億光年 · Cœur et déjà vu.", "C++",
+         "2026-12-02T01:31:00Z", u8"修复示例 / Build 祭り · Noël", "v1.0", 27, 2},
+        {"e-paper", u8"屏幕显示与缓存恢复", "Python", "2026-12-02T01:04:00Z", "Update docs", {}, 15, 0},
+        {"display-driver", {}, "C", "2026-12-01T01:04:00Z", {}, {}, 0, -1},
+        {"demo-tool", u8"日本語と英語", "JavaScript", {}, {}, {}, 1, 0},
+        {"font-tools", "Offline fonts and mixed text", "Python", {}, {}, {}, 0, 0}
+    };
+    d.github = {"example-owner", "ready", repos, 5, 7, 43, 2, false};
+    d.githubCache = "RAM only";
+    d.footer[int(Page::GitHub)] = "GitHub REST / live / Snapshot 12-02 09:30 UTC+8";
+    n.open(Page::GitHub);
+    assert(interact(n, {GestureKind::Up, 0, 0}, d) && n.scroll == 1);
+    rememberPresentedRows(n, d);
+    assert(interact(n, {GestureKind::Tap, 40, Layout::ListY + 12}, d) && n.detail == 1);
+    std::swap(repos[0], repos[1]);
+    reconcileDetails(n, d);
+    assert(n.detail == 0);
+    std::swap(repos[0], repos[1]);
+    assert(interact(n, {GestureKind::Tap, 820, 145}, d) && n.detail < 0);
+    d.wifi = "Connected";
+    d.bridge = "Paired";
+    d.record("Typography fixture");
+    for (int i = 0; i < int(Page::Count); ++i) {
+        std::vector<uint8_t> guarded(Canvas::FrameBytes + 2, 255);
+        guarded.front() = guarded.back() = 129;
+        Canvas rich(guarded.data() + 1);
+        n.open(Page(i));
+        drawPage(rich, n, d);
+        assert(guarded.front() == 129 && guarded.back() == 129);
+        for (int y = 0; y < Canvas::Height; ++y)
+            for (int x = 0; x < Layout::Margin; ++x) {
+                assert(rich.sample(x, y) == 15);
+                assert(rich.sample(Canvas::Width - 1 - x, y) == 15);
+            }
+        if (folder) {
+            saveFrame(std::string(folder) + "/rich-" + std::to_string(i) + ".pgm", guarded.data() + 1);
+        }
+        std::printf("PASS route %02d margins and dense model\n", i + 1);
+    }
+    if (folder) {
+        ProductData preview = d;
+        preview.usage.fiveHour = 74;
+        preview.quotaQuality = "live";
+        preview.quotaStamp = "12-02 21:27";
+        preview.footer[int(Page::Overview)] = "Quota live  Usage cache  Feed stale  Music live";
+        preview.nextReset = {23 * 60 + 45, 138, false};
+        n.open(Page::Overview);
+        std::fill(mem.begin(), mem.end(), 255);
+        drawPage(c, n, preview);
+        saveFrame(std::string(folder) + "/next-reset.pgm", mem.data());
+    }
+    if (folder) {
+        ProductData preview = d;
+        preview.nextAgenda = preview.events[1].title;
+        preview.nextAgendaTime = "12-02 10:00";
+        preview.footer[int(Page::Today)] = "Calendar live / 12-02 08:55 UTC+8    Weather live";
+        n.open(Page::Today);
+        std::fill(mem.begin(), mem.end(), 255);
+        drawPage(c, n, preview);
+        saveFrame(std::string(folder) + "/today-integrated.pgm", mem.data());
+        preview.rtc.valid = false;
+        preview.agenda = u8"日历读取失败";
+        preview.eventCount = 0;
+        std::fill(mem.begin(), mem.end(), 255);
+        drawPage(c, n, preview);
+        const auto unavailable = mem;
+        preview.rtc.day = 30;
+        preview.rtc.month = 2;
+        preview.rtc.valid = true;
+        std::fill(mem.begin(), mem.end(), 255);
+        drawPage(c, n, preview);
+        assert(mem == unavailable); // No synthetic date, time, or next item on invalid dates.
+        saveFrame(std::string(folder) + "/today-unavailable.pgm", mem.data());
+    }
+    n.open(Page::Today);
+    assert(interact(n, {GestureKind::Up, 0, 0}, d) && n.scroll == 1);
+    assert(interact(n, {GestureKind::Up, 0, 0}, d) && n.scroll == 2);
+    assert(interact(n, {GestureKind::Up, 0, 0}, d) && n.scroll == 3);
+    assert(!interact(n, {GestureKind::Up, 0, 0}, d));
+    d.eventCount = 1;
+    reconcileDetails(n, d);
+    assert(n.scroll == 0);
+
+    n.open(Page::Feed);
+    rememberPresentedRows(n, d);
+    std::swap(messages[0], messages[1]); // Transport updates before the next panel refresh.
+    assert(interact(n, {GestureKind::Tap, 42, Layout::ListY + 12}, d));
+    assert(n.detail == 1 && n.detailIdSize == 6 && !memcmp(n.detailId, "feed-1", 6));
+}
+void calendarPage(const char *folder) {
+    using namespace Gregorian;
+    Navigation n;
+    ProductData d;
+    std::vector<uint8_t> mem(Canvas::FrameBytes);
+    Canvas c(mem.data());
+    auto draw = [&]() {
+        std::fill(mem.begin(), mem.end(), 255);
+        reconcileDetails(n, d);
+        drawPage(c, n, d);
+        rememberPresentedRows(n, d);
+    };
+    auto tap = [&](int x, int y) { return interact(n, {GestureKind::Tap, x, y}, d); };
+    auto selected = [&](int y, int m, int day) {
+        const auto &s = n.calendar.selected;
+        return s.year == y && s.month == m && s.day == day;
+    };
+    auto preview = [&](const char *name) {
+        if (folder) saveFrame(std::string(folder) + "/" + name, mem.data());
+    };
+    d.rtc.valid = true;
+    d.rtc.year = 2024;
+    d.rtc.month = 2;
+    d.rtc.day = 29;
+    n.open(Page::Today);
+    draw();
+    const auto initialToday = mem;
+    assert(interact(n, {GestureKind::Left, 300, 200}, d) && n.page == Page::Calendar);
+    draw();
+    assert(selected(2024, 2, 29) && n.calendar.month.month == 2);
+    const int todayX = Layout::Margin + 3 * 128;
+    const int todayY = 215 + 4 * 39;
+    assert(c.sample(todayX + 3, todayY + 3) == 0);    // today outline
+    assert(c.sample(todayX + 40, todayY + 4) == 0);  // selection fill
+    assert(!tap(800, 150));
+    assert(tap(Layout::Margin + 128 + 60, 215 + 3 * 39 + 14)); // February 20
+    draw();
+    assert(selected(2024, 2, 20) && d.rtc.day == 29);
+    assert(c.sample(todayX + 3, todayY + 3) == 0);
+    assert(c.sample(todayX + 40, todayY + 4) == 15);
+    assert(c.sample(Layout::Margin + 128 + 40, 215 + 3 * 39 + 4) == 0);
+    preview("calendar-leap-selected.pgm");
+
+    assert(tap(630, 150) && n.calendar.month.month == 3 && selected(2024, 2, 20));
+    assert(tap(todayX + 60, 225)); // February is still on the physical panel.
+    assert(n.calendar.month.month == 2 && selected(2024, 2, 1));
+    draw();
+    assert(tap(Layout::Margin + 40, 225)); // January spillover cell
+    assert(n.calendar.month.month == 1 && selected(2024, 1, 29));
+    assert(tap(800, 150) && selected(2024, 2, 29));
+    assert(interact(n, {GestureKind::Right, 500, 200}, d) && n.page == Page::Today);
+    assert(!n.calendar.month.year);
+    draw();
+    assert(mem == initialToday);  // Browsing can't change the TODAY date or weekday.
+    assert(interact(n, {GestureKind::Left, 300, 200}, d) && n.page == Page::Calendar);
+    d.rtc.month = 1;
+    d.rtc.day = 1;
+    draw();
+    assert(selected(2024, 1, 1));
+    for (int month = 1; month <= 12; ++month) {
+        assert(n.calendar.month.year == 2024 && n.calendar.month.month == month);
+        MonthGrid expected;
+        assert(buildMonthGrid(n.calendar.month, expected));
+        assert(weekday(expected.cells[0].date) == Weekday::Monday);
+        draw();
+        assert(tap(630, 150) && selected(2024, 1, 1));
+    }
+    assert(n.calendar.month.year == 2025 && n.calendar.month.month == 1);
+    assert(tap(520, 150));
+    assert(n.calendar.month.year == 2024 && n.calendar.month.month == 12);
+    assert(tap(800, 150) && selected(2024, 1, 1) && n.calendar.month.month == 1);
+
+    d.rtc.year = 2026;
+    d.rtc.month = 12;
+    d.rtc.day = 3;
+    n.open(Page::Calendar);
+    draw();
+    preview("calendar-open.pgm");
+    d.rtc.day = 4;
+    draw();
+    assert(selected(2026, 12, 3) && d.rtc.day == 4);  // midnight moves today only
+
+    n.open(Page::Calendar);
+    d.rtc.valid = false;
+    draw();
+    preview("calendar-rtc-unavailable.pgm");
+    assert(!n.calendar.month.year && n.calendar.presented.year == 2000);
+    assert(!n.calendar.selected.year && !tap(800, 150));
+    assert(tap(520, 150) && n.calendar.month.year == 1999 && n.calendar.month.month == 12);
+    n.open(Page::Calendar);
+    d.rtc.valid = true;
+    d.rtc.month = 2;
+    d.rtc.day = 30;
+    draw();
+    assert(!n.calendar.selected.year && !tap(800, 150));
+    d.rtc.day = 28;
+    draw();
+    assert(selected(2026, 2, 28));
+    n.advanceSection();
+    assert(n.page == Page::Device);
+
+    for (uint32_t cp : {uint32_t(U'万'), uint32_t(U'历'), uint32_t(U'周'),
+                        uint32_t(U'今'), uint32_t(U'选'), uint32_t(U'网'), uint32_t(U'围')}) {
+        Glyph glyph;
+        assert(ProductFont.lookup(cp, glyph) && glyph.width > 0);
+    }
+    std::puts("PASS Calendar 12-month rendering, February 29, selected/today markers, pending frames, RTC fallback and route return");
+}
+void newsPage(const char *folder, const char *sample) {
+    Navigation n;
+    ProductData d;
+    n.open(Page::News);
+    NewsItem rows[MaxNewsItems]{};
+    for (auto &row : rows)
+        row = {u8"新闻标题与摘要显示测试", "Publisher", "Science", u8"短摘要", "https://example.invalid/", "en", "2026-12-03T14:00:00Z"};
+    d.news.rows = rows;
+    d.news.count = MaxNewsItems;
+    for (int i = 4; i <= 16; i += 4)
+        assert(interact(n, {GestureKind::Up, 400, 320}, d) && n.scroll == i);
+    assert(!interact(n, {GestureKind::Up, 400, 320}, d));
+    assert(interact(n, {GestureKind::Down, 400, 320}, d) && n.scroll == 12);
+    d.news.count = 5;
+    reconcileDetails(n, d);
+    assert(n.scroll == 4);
+    assert(interact(n, {GestureKind::Right, 400, 320}, d) && n.page == Page::Focus);
+    assert(interact(n, {GestureKind::Left, 400, 320}, d) && n.page == Page::News && n.scroll == 0);
+    if (sample && folder) {
+        std::ifstream file(sample, std::ios::binary);
+        assert(file.good());
+        std::ostringstream bytes;
+        bytes << file.rdbuf();
+        const auto payload = bytes.str();
+        Sync::Receiver receiver;
+        assert(!strcmp(receiver.accept(payload.data(), payload.size(), Sync::News,
+                                        Sync::Origin::Bridge, Sync::UnknownTime, true), "OK"));
+        Sync::Projection view;
+        view.update(d, receiver, Sync::UnknownTime);
+        std::vector<uint8_t> mem(Canvas::FrameBytes, 255);
+        Canvas c(mem.data());
+        drawPage(c, n, d);
+        saveFrame(std::string(folder) + "/news-live.pgm", mem.data());
+        const auto live = mem;
+        receiver.setNewsFault(Sync::NewsFault::Network);
+        view.update(d, receiver, Sync::UnknownTime);
+        std::fill(mem.begin(), mem.end(), 255);
+        drawPage(c, n, d);
+        assert(mem != live && d.news.cached);
+        saveFrame(std::string(folder) + "/news-cache.pgm", mem.data());
+        if (d.news.count > 4) {
+            assert(interact(n, {GestureKind::Up, 400, 320}, d));
+            std::fill(mem.begin(), mem.end(), 255);
+            drawPage(c, n, d);
+            saveFrame(std::string(folder) + "/news-next.pgm", mem.data());
+        }
+    }
+    std::puts("PASS NEWS navigation and four-item pagination");
+}
+void application() {
+    Display failed;
+    hasPsram = false;
+    assert(!failed.begin());
+    hasPsram = true;
+    failAlloc = true;
+    assert(!failed.begin());
+    failAlloc = false;
+    pipelineReady = false;
+    assert(!failed.begin() && !failed.refresh());
+    pipelineReady = true;
+    allocations = samples = 0;
+    setup();
+    assert(draws == 1 && allocations == 1 && samples == 10);
+    for (int i = 0; i < 2000; ++i)
+        loop();
+    assert(draws == 1);
+    send(InputKind::TouchSample, 1, 400, 200);
+    send(InputKind::TouchSample, 0);
+    assert(draws == 1);
+    send(InputKind::TouchSample, 1, 400, 200);
+    send(InputKind::TouchSample, 1, 250, 205);
+    send(InputKind::TouchSample, 0);
+    assert(draws == 2);
+    send(InputKind::UserPressed, 0);
+    assert(draws == 2);
+    ticks += 340;
+    loop();
+    assert(draws == 3);
+    rtc.valid = true;
+    rtc.year = 2026;
+    rtc.month = 12;
+    rtc.day = 1;
+    rtc.hour = 8;
+    rtc.minute = 30;
+    ticks += 1000;
+    loop();
+    assert(draws == 4);
+    rtc.second = 30;
+    ticks += 1000;
+    loop();
+    assert(draws == 4);
+    Application::data().changed(Page::Music);
+    loop();
+    assert(draws == 4);
+    Application::data().agenda = "Fixture";
+    Application::data().changed(Page::Today);
+    loop();
+    assert(draws == 5);
+    ticks+=5000;
+    Application::data().changed(Page::Today);
+    loop();
+    assert(draws==5); // Same visible frame, even though the source revision changed.
+    send(InputKind::TouchSample, 1, 400, 200);
+    send(InputKind::TouchSample, 1, 250, 205);
+    send(InputKind::TouchSample, 0);
+    ticks += 500;
+    loop();
+    assert(draws == 6); // Swipe from TODAY to Calendar.
+    const auto calendarRevision = Application::data().revision[int(Page::Calendar)];
+    ++rtc.minute;
+    ticks += 1000;
+    loop();
+    assert(draws == 6 && Application::data().revision[int(Page::Calendar)] == calendarRevision);
+    ++rtc.day;
+    ticks += 1000;
+    loop();
+    assert(draws == 7 && Application::data().revision[int(Page::Calendar)] != calendarRevision);
+    Application::data().bridge = "Bridge unavailable";
+    Application::data().changed(Page::Connections);
+    send(InputKind::UserPressed, 0);
+    ticks += 500;
+    loop();
+    assert(draws == 8); // IO21 leaves Calendar while the Bridge is unavailable.
+    failDraw = true;
+    ticks += 500;
+    send(InputKind::UserPressed, 0);
+    assert(draws == 9 && panel.empty() && !pipelineReady);
+    const auto completed = Application::data().refreshes;
+    ticks += 500;
+    send(InputKind::UserPressed, 0);
+    assert(draws == 9 && completed == 8 && Application::data().refreshes == completed);
+}
+} // namespace
+int main(int argc, char **argv) {
+    if (argc == 4 && !strcmp(argv[1], "--news-check")) {
+        navigation();
+        newsPage(argv[2], argv[3]);
+        return 0;
+    }
+    mixedText();
+    geometry();
+    navigation();
+    pages(argc > 1 ? argv[1] : nullptr);
+    calendarPage(argc > 1 ? argv[1] : nullptr);
+    newsPage(argc > 1 ? argv[1] : nullptr, argc > 2 ? argv[2] : nullptr);
+    application();
+    std::puts("PASS: pixel packing, clipping, image formats and dithering, text, 14 routes and "
+              "frames, gestures, feed hit tests, RTC/data invalidation, throttle, PSRAM failures "
+              "and physical clear.");
+}

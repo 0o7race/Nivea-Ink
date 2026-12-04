@@ -1,0 +1,17 @@
+{
+  "type": "music.current",
+  "schemaVersion": 1,
+  "source": "computer",
+  "updatedAt": "2026-11-28T15:00:00+08:00",
+  "data": {
+    "playbackState": "playing",
+    "track": {
+      "title": "golden hour",
+      "artist": "JVKE",
+      "album": null,
+      "durationMs": 204000,
+      "positionMs": 78000
+    }
+  },
+  "provider": "demo"
+}

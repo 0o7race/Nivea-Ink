@@ -1,0 +1,21 @@
+{
+  "type": "weather.current",
+  "schemaVersion": 1,
+  "source": "internet",
+  "updatedAt": "2026-11-28T15:00:00+08:00",
+  "data": {
+    "temperatureC": 18.4,
+    "relativeHumidity": 56,
+    "conditionCode": "partly_cloudy",
+    "conditionText": "多云",
+    "apparentTemperatureC": 17.6,
+    "windSpeedKph": 8,
+    "precipitationProbability": 20,
+    "todayHighC": 21,
+    "todayLowC": 13
+  },
+  "provider": "demo",
+  "location": {
+    "name": "示例地点"
+  }
+}

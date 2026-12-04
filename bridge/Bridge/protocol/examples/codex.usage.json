@@ -1,0 +1,44 @@
+{
+  "type": "codex.usage",
+  "schemaVersion": 1,
+  "source": "computer",
+  "updatedAt": "2026-11-28T15:00:00+08:00",
+  "data": {
+    "unit": "tokens",
+    "yesterday": 639000000,
+    "today": null,
+    "last7Days": 3598000000,
+    "accountTotal": 4259000000,
+    "dailyLast7Days": [
+      {
+        "date": "2026-11-21",
+        "tokens": 380000000
+      },
+      {
+        "date": "2026-11-22",
+        "tokens": 410000000
+      },
+      {
+        "date": "2026-11-23",
+        "tokens": 290000000
+      },
+      {
+        "date": "2026-11-24",
+        "tokens": 420000000
+      },
+      {
+        "date": "2026-11-25",
+        "tokens": 530000000
+      },
+      {
+        "date": "2026-11-26",
+        "tokens": 929000000
+      },
+      {
+        "date": "2026-11-27",
+        "tokens": 639000000
+      }
+    ],
+    "timezone": "Asia/Shanghai"
+  }
+}

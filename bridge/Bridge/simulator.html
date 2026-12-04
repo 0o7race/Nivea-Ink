@@ -1,0 +1,744 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f3f3ef">
+<title>Nivea Ink Simulator · V0.15 · M6.1</title>
+<style>
+:root{color-scheme:light;--paper:#f3f3ef;--white:#fff;--ink:#171717;--muted:#666660;--line:#c9c9c2;--soft:#e8e8e2;--accent:#171717;--screen:#fff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.5 "OpenAI Sans","Source Han Sans SC","Noto Sans CJK SC",Arial,sans-serif}
+button,input,select{font:inherit}button{cursor:pointer}
+header{min-height:68px;padding:0 28px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:18px;background:var(--white);position:sticky;top:0;z-index:5}
+.brand{display:flex;align-items:center;gap:14px}.brand-mark{width:34px;height:34px;border:1px solid var(--ink);display:grid;place-items:center;color:var(--ink);font-size:18px;font-weight:700}.brand h1{font-size:16px;letter-spacing:.13em;margin:0;font-weight:700}.brand p{margin:2px 0 0;color:var(--muted);font-size:10px;letter-spacing:.09em}
+.header-right{display:flex;align-items:center;gap:18px;color:var(--muted);font-size:11px}.live-dot{display:inline-block;width:7px;height:7px;background:var(--ink);border-radius:50%;margin-right:6px}.version{border-left:1px solid var(--line);padding-left:14px;color:var(--ink);letter-spacing:.08em;font-size:10px}
+.workspace{max-width:1600px;margin:0 auto;padding:22px 26px 30px;display:grid;grid-template-columns:minmax(560px,1fr) 360px;gap:22px;align-items:start}.column{display:grid;gap:14px;min-width:0}
+.panel{background:var(--white);border:1px solid var(--line);padding:15px;min-width:0}.panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;padding-bottom:9px;border-bottom:1px solid var(--line)}.panel-head h2{font-size:12px;font-weight:700;letter-spacing:.06em;margin:0}.subtle{font-size:10px;color:var(--muted)}
+.device-panel{padding:15px}.device-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.device-top h2{font-size:12px;margin:0;letter-spacing:.08em}.device-top .subtle{font-variant-numeric:tabular-nums}.device-frame{background:#282828;padding:12px;border:1px solid #111;overflow:auto;display:flex;justify-content:center;align-items:flex-start}
+.screen-wrap{width:100%;aspect-ratio:16/9;background:var(--screen);border:1px solid #777;overflow:hidden;position:relative;flex:0 0 auto}
+.screen-wrap canvas{display:block;width:100%;height:100%;image-rendering:pixelated;cursor:grab;touch-action:none;user-select:none}
+.screen-wrap.mode-native{width:960px;height:540px;aspect-ratio:auto}
+.screen-wrap.mode-physical{aspect-ratio:auto;margin:0 auto}
+.screen-wrap.mode-eink{background:#e9e7de;border-color:#bcb9ae}
+.screen-wrap.mode-eink canvas{opacity:.955;filter:contrast(.99)}
+.preview-toolbar{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin:0 0 12px}
+.preview-modes{display:flex;gap:0;border:1px solid #777;flex-wrap:wrap}
+.preview-mode{border:0;border-right:1px solid #aaa;background:#fff;color:#333;padding:7px 10px;font-size:10px;letter-spacing:.015em}
+.preview-mode:last-child{border-right:0}
+.preview-mode.active{background:#171717;color:#fff}
+.preview-mode:focus-visible{outline:2px solid #171717;outline-offset:2px}
+.physical-calibration{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:10px;color:#555}
+.physical-calibration input{width:110px;accent-color:#171717}
+.preview-note{font-size:10px;color:#666;line-height:1.5;margin:0 0 10px}
+.device-frame.native-frame{justify-content:flex-start}
+.device-frame.physical-frame{justify-content:center}
+.device-meta .technical{font-variant-numeric:tabular-nums}
+@media(max-width:520px){.preview-mode{padding:7px 8px;font-size:9px}.physical-calibration{width:100%}.screen-wrap.mode-native{width:960px;height:540px}}
+.device-meta{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px;color:var(--muted);font-size:10px}.device-meta b{color:var(--ink);font-weight:700}.action-row{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}
+.btn{border:1px solid #777;background:var(--white);color:var(--ink);padding:7px 10px;font-size:11px;transition:background .12s,border-color .12s}.btn:hover{border-color:var(--ink);background:var(--soft)}.btn.primary{background:var(--ink);color:#fff;border-color:var(--ink);font-weight:650}.btn.primary:hover{background:#333}.btn.ghost{background:transparent}.btn:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ink);outline-offset:2px}.btn:disabled{opacity:.45;cursor:not-allowed}
+.nav-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:0;margin-bottom:10px;border-bottom:1px solid var(--ink)}.nav-tab{background:transparent;border:0;border-top:1px solid var(--line);border-right:1px solid var(--line);color:var(--muted);padding:9px 7px;text-align:left;display:flex;align-items:center;gap:7px}.nav-tab:first-child{border-left:1px solid var(--line)}.nav-tab strong{display:block;font-size:10px;letter-spacing:.06em}.nav-tab small{display:block;color:var(--muted);font-size:10px;margin-top:2px}.nav-tab.active{background:var(--ink);color:#fff}.nav-tab.active small{color:#ddd}
+.subnav{display:grid;gap:0}.subnav-item{display:flex;align-items:center;gap:10px;width:100%;border:0;border-bottom:1px solid #deded8;background:transparent;color:var(--ink);padding:9px 7px;text-align:left}.subnav-item:hover{background:var(--soft)}.subnav-item.active{background:#ededE8;border-left:3px solid var(--ink);padding-left:4px}.subnav-item .num{width:22px;flex:0 0 22px;font:11px/1.4 ui-monospace,Consolas,monospace;color:var(--muted)}.subnav-item.active .num{color:var(--ink);font-weight:700}.subnav-item .subcopy{flex:1;min-width:0}.subnav-item b{font-size:12px;font-weight:650;display:block}.subnav-item small{display:block;color:var(--muted);font-size:10px;margin-top:1px}.subnav-item .chev{color:var(--muted)}
+.control-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}.control-grid .btn{min-height:34px}.control-grid .wide{grid-column:1/-1}.dial{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-top:9px}.dial .btn{padding:9px 5px}.control{display:grid;gap:5px;margin:11px 0}.control:first-child{margin-top:0}.control label{display:flex;justify-content:space-between;gap:10px;color:var(--ink);font-size:11px}.control output{color:var(--muted);font-variant-numeric:tabular-nums}.control input[type=range]{width:100%;accent-color:var(--ink)}.control select,.control input[type=text]{width:100%;background:#fff;color:var(--ink);border:1px solid #aaa;padding:7px}
+.toggle{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:11px;margin:8px 0}.toggle input{accent-color:var(--ink)}.split{height:1px;background:var(--line);margin:12px 0}.log{height:126px;overflow:auto;background:#fafaf8;border:1px solid var(--line);padding:8px;color:#333;font:10px/1.65 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-word}.log-entry{border-bottom:1px solid #e5e5df;padding:2px 0}.log-entry:last-child{border:0}.log-entry .time{color:#777;margin-right:7px}.usage-edit-grid{display:grid;grid-template-columns:1fr 1fr;gap:2px 10px}.usage-edit-grid .control{margin:6px 0}.control input[type=number]{width:100%;min-width:0;background:#fff;color:var(--ink);border:1px solid #aaa;padding:6px 7px;font:11px ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums}.daily-usage-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.daily-usage-grid .control{margin:4px 0}.daily-usage-grid label{display:block;font-size:9px;color:var(--muted);margin-bottom:3px}.daily-usage-grid input{width:100%;min-width:0;background:#fff;border:1px solid #aaa;padding:5px 4px;font:10px ui-monospace,Consolas,monospace}.usage-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}.usage-actions .btn{flex:1}.json-details{margin-top:9px;border-top:1px solid var(--line);padding-top:8px}.json-details summary{font-size:10px;color:var(--muted);cursor:pointer}.json-details textarea{display:block;width:100%;min-height:150px;margin-top:8px;padding:8px;border:1px solid #aaa;background:#fbfbf8;color:var(--ink);font:10px/1.5 ui-monospace,Consolas,monospace;resize:vertical}.usage-meta{display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:9px;margin-top:5px;font-variant-numeric:tabular-nums}.file-label{display:flex;align-items:center;justify-content:flex-start;gap:8px;border:1px dashed #888;padding:9px;color:var(--ink);font-size:11px;cursor:pointer}.file-label:hover{border-color:var(--ink);background:var(--soft)}.file-label input{display:none}.hint{font-size:10px;color:var(--muted);margin:7px 0 0;line-height:1.55}.status-line{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11px;color:var(--muted)}.status-pill{padding:3px 6px;border:1px solid #aaa;color:var(--ink);font:10px ui-monospace,Consolas,monospace}.empty{color:var(--muted);font-size:11px}.footer{max-width:1600px;margin:0 auto;padding:0 26px 20px;color:var(--muted);font-size:10px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:10px}.hide{display:none!important}
+@media(max-width:1100px){.workspace{grid-template-columns:minmax(0,1fr) 330px;padding:18px}.header-right{gap:9px}}
+@media(max-width:820px){header{padding:0 15px}.workspace{grid-template-columns:1fr;padding:14px}.footer{padding:10px 14px 18px}.header-right .version{display:none}}
+@media(max-width:520px){.header-right .clock-label{display:none}.panel{padding:11px}.device-panel{padding:11px}.workspace{padding:10px}.device-frame{padding:6px}.action-row .btn{flex:1}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><div class="brand-mark">N</div><div><h1>NIVEA INK</h1><p>ESP32-S3 · E-PAPER SYSTEM SIMULATOR</p></div></div>
+  <div class="header-right"><span><i class="live-dot"></i><span id="connectionText">模拟设备在线</span></span><span class="clock-label" id="headerClock">--:--</span><span class="version">SIMULATOR V0.15 · M6.1</span></div>
+</header>
+<main class="workspace">
+  <section class="column">
+    <section class="panel device-panel">
+      <div class="device-top"><h2>设备预览 / DEVICE PREVIEW</h2><span class="subtle" id="displayState">就绪 · WORK / OVERVIEW</span></div>
+      <div class="preview-toolbar">
+        <div class="preview-modes" role="group" aria-label="屏幕预览模式">
+          <button class="preview-mode" type="button" data-preview-mode="native">原生像素 1:1</button>
+          <button class="preview-mode" type="button" data-preview-mode="physical">近似实际尺寸</button>
+          <button class="preview-mode active" type="button" data-preview-mode="eink">电子纸观感</button>
+        </div>
+        <div class="physical-calibration hide" id="physicalCalibration">
+          <label for="physicalScale">尺寸校准 <output id="physicalScaleOut">100%</output></label>
+          <input id="physicalScale" type="range" min="70" max="130" step="1" value="100">
+        </div>
+      </div>
+      <p class="preview-note" id="previewNote">电子纸观感：模拟克制的纸白底色与 16 级灰阶量化，不添加噪点或模糊；不代表真实屏幕反射、墨水颗粒或刷新波形。</p>
+      <div class="device-frame eink-frame" id="deviceFrame"><div class="screen-wrap mode-eink" id="screenWrap"><canvas id="screen" width="960" height="540" aria-label="960乘540灰阶电子纸屏幕预览"></canvas></div></div>
+      <div class="device-meta"><span class="technical" id="screenTechnical">960 × 540 · 16 灰阶目标 · 理论约 234.35 PPI / 0.1084 mm 每像素</span><span>刷新 <b id="refreshCount">0</b> 次　最近区域 <b id="refreshArea">—</b></span></div>
+      <div class="action-row"><button class="btn primary" id="refreshBtn">刷新画面</button><button class="btn" id="fullRefreshBtn">强制全刷</button><button class="btn" id="exportBtn">导出 960×540 PNG</button><button class="btn ghost" id="resetViewBtn">恢复默认视图</button></div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>当前页面 / PAGE DETAILS</h2><span class="status-pill" id="pagePath">WORK / OVERVIEW</span></div>
+      <div class="status-line"><span id="pageDescription">GT911 左右滑动切页 · IO21 一级区域循环切换</span><span id="focusHint">触控滑动与 IO21 按键直接切换；屏幕不显示软按键</span></div>
+    </section>
+  </section>
+  <aside class="column">
+    <section class="panel">
+      <div class="panel-head"><h2>系统导航 / NAVIGATION</h2><span class="subtle">模拟器调试入口</span></div>
+      <div class="nav-tabs" id="navTabs">
+        <button class="nav-tab active" data-section="work"><span class="tab-copy"><strong>01 / WORK</strong><small>工作</small></span></button>
+        <button class="nav-tab" data-section="life"><span class="tab-copy"><strong>02 / LIFE</strong><small>生活</small></span></button>
+        <button class="nav-tab" data-section="system"><span class="tab-copy"><strong>03 / SYSTEM</strong><small>系统</small></span></button>
+      </div>
+      <div class="subnav" id="subnav"></div><p class="hint">此处点击仅用于电脑端调试时直接跳转页面，不代表设备屏幕上的软导航。</p>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>触控与实体输入 / INPUT SIMULATION</h2><span class="subtle">GT911 + IO21 USER</span></div>
+      <div class="dial"><button class="btn" id="swipeUp">← PREVIOUS</button><button class="btn primary" id="userButton">● IO21 / SECTION</button><button class="btn" id="swipeDown">→ NEXT</button></div>
+      <p class="hint">屏幕预览区左右拖动切页，上下拖动滚动 GitHub 列表。轻点仓库查看详情，IO21 切换一级区域。键盘使用方向键和 Enter。</p>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>显示实验 / DISPLAY</h2><span class="subtle">E-PAPER</span></div>
+      <div class="control"><label for="refreshMode">刷新模式</label><select id="refreshMode"><option value="partial">局部更新（模拟）</option><option value="fast">快速更新（模拟）</option><option value="full">全屏刷新（模拟）</option></select></div>
+      <label class="toggle"><input type="checkbox" id="simulateDelay" checked> 模拟刷新延迟</label><p class="hint">刷新延迟仅为交互演示参数，不代表 H716 / ED047TC1 实测；实际刷新与局部更新能力待板卡版本和驱动验证。</p>
+      <label class="toggle"><input type="checkbox" id="showRegion" checked> 标记刷新区域</label>
+      <div class="control"><label for="colorMode">显示灰阶模式</label><select id="colorMode"><option value="gray16" selected>16 级灰阶 · 4-bit</option><option value="mono">黑白阈值 · 1-bit</option><option value="dither">Floyd–Steinberg 黑白抖动 · 1-bit</option></select></div>
+      <div class="split"></div>
+      <label class="file-label">＋ 导入 WORK 首页静态立绘（PNG / JPG）<input type="file" id="avatarFile" accept="image/png,image/jpeg,image/webp"></label>
+      <button class="btn ghost" id="removeAvatar" style="width:100%;margin-top:7px">移除静态立绘</button>
+      <p class="hint">图片仅在本地浏览器处理，不会上传。最终会按当前灰阶模式转换为 16 级灰阶或 1-bit 黑白图像。</p>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>妮薇娅动画预览 / ANIMATION</h2><span class="subtle" id="animationStatus">自动循环播放</span></div>
+      <div class="action-row" style="margin-top:0">
+        <button class="btn primary" id="animationToggle">暂停动画</button>
+        <button class="btn" id="framePrev">上一帧</button>
+        <button class="btn" id="frameNext">下一帧</button>
+      </div>
+      <div class="control"><label for="animationSpeed">播放速度 <output id="animationSpeedOut">4 FPS</output></label><input id="animationSpeed" type="range" min="1" max="10" value="4"></div>
+      <div class="control-grid">
+        <div class="control"><label for="spriteCols">精灵图列数</label><input id="spriteCols" type="number" min="1" max="20" value="4"></div>
+        <div class="control"><label for="spriteRows">精灵图行数</label><input id="spriteRows" type="number" min="1" max="20" value="1"></div>
+      </div>
+      <label class="file-label">＋ 导入妮薇娅动画精灵图（PNG）<input type="file" id="spriteSheetFile" accept="image/png,image/webp"></label>
+      <button class="btn ghost" id="removeSpriteSheet" style="width:100%;margin-top:7px">移除动画素材，使用示意动作</button>
+      <p class="hint">默认使用四段动作的示意序列循环播放。可导入规则网格精灵图，并设置行列数。动画控制仅用于网页预览，不对应设备端按键。</p>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>模拟数据 / DEMO DATA</h2><span class="subtle">手动注入</span></div>
+      <div class="control"><label for="codexQuota">Codex 当前额度 <output id="codexQuotaOut">74%</output></label><input id="codexQuota" type="range" min="0" max="100" value="74"></div>
+      <div class="control"><label for="weeklyQuota">Codex 每周额度 <output id="weeklyQuotaOut">42%</output></label><input id="weeklyQuota" type="range" min="0" max="100" value="42"></div>
+      <div class="split"></div>
+      <div class="status-line"><strong style="font-size:11px;color:var(--ink)">Codex 使用统计 / TOKEN USAGE</strong><span class="status-pill" id="usageSourceStatus">COMPUTER · LIVE</span></div><div class="usage-meta"><span>UPDATED / LAST SYNC</span><span id="usageUpdatedAt">—</span></div>
+      <p class="hint">以下数值以“亿 tokens”为编辑单位；图表单独编辑每日数值。内部统一保存为整数 tokens；今日暂无数据留空并按 null 处理，不以 0 代替。</p>
+      <div class="usage-edit-grid">
+        <div class="control"><label for="usageYesterday">昨日（亿）</label><input id="usageYesterday" type="number" min="0" step="0.01" value="6.39"></div>
+        <div class="control"><label for="usageToday">今日（亿）</label><input id="usageToday" type="number" min="0" step="0.01" placeholder="暂无数据"></div>
+        <div class="control"><label for="usageLast7Days">近 7 日（亿）</label><input id="usageLast7Days" type="number" min="0" step="0.01" value="35.98"></div>
+        <div class="control"><label for="usageAccountTotal">账号累计（亿）</label><input id="usageAccountTotal" type="number" min="0" step="0.01" value="42.59"></div>
+      </div>
+      <div class="split"></div>
+      <div class="status-line"><span>账号近 7 日 · 每日 Token</span><span class="subtle">亿 tokens</span></div>
+      <div class="daily-usage-grid" id="dailyUsageInputs"></div>
+      <div class="usage-actions"><button class="btn primary" id="applyCodexUsage">应用数值</button><button class="btn" id="resetCodexUsage">恢复示例</button><button class="btn" id="exportCodexUsage">导出 JSON</button></div>
+      <details class="json-details"><summary>查看 / 编辑外部数据 JSON</summary><textarea id="codexUsageJson" spellcheck="false" aria-label="Codex 使用统计 JSON"></textarea><button class="btn" id="applyCodexUsageJson" style="width:100%;margin-top:7px">应用 JSON 数据</button></details>
+      <div class="split"></div>
+      <div class="control"><label for="batteryLevel">设备电池电量 <output id="batteryLevelOut">86%</output></label><input id="batteryLevel" type="range" min="0" max="100" value="86"></div>
+      <button class="btn" id="toggleConnection" style="width:100%">切换电脑端连接状态</button>
+      <div class="split"></div>
+      <div class="status-line"><span>手机数据来源</span><span class="status-pill" id="phoneStatus">未连接</span></div>
+      <button class="btn" id="togglePhoneConnection" style="width:100%;margin-top:7px">切换手机连接状态</button>
+      <div class="control"><label for="musicSource">模拟当前音乐来源</label><select id="musicSource"><option value="computer">电脑</option><option value="phone">手机</option><option value="none">无活动播放源</option></select></div>
+      <label class="toggle"><input type="checkbox" id="calendarDemo"> 模拟手机提供今日安排（实验）</label>
+      <div class="split"></div>
+      <div class="split"></div>
+      <div class="status-line"><strong style="font-size:11px;color:var(--ink)">在线天气 / WEATHER API</strong><span class="status-pill" id="weatherStatus">WEATHER · ONLINE</span></div>
+      <div class="control"><label for="weatherLocation">天气地点</label><input id="weatherLocation" type="text" value="示例地点" placeholder="输入城市或地点名称"></div>
+      <div class="usage-edit-grid">
+        <div class="control"><label for="weatherTemp">室外温度 <output id="weatherTempOut">18.4°C</output></label><input id="weatherTemp" type="range" min="-40" max="55" step="0.1" value="18.4"></div>
+        <div class="control"><label for="weatherHumidity">室外湿度 <output id="weatherHumidityOut">56%</output></label><input id="weatherHumidity" type="range" min="0" max="100" value="56"></div>
+        <div class="control"><label for="weatherHigh">今日最高 <output id="weatherHighOut">21°C</output></label><input id="weatherHigh" type="range" min="-40" max="60" step="0.5" value="21"></div>
+        <div class="control"><label for="weatherLow">今日最低 <output id="weatherLowOut">13°C</output></label><input id="weatherLow" type="range" min="-50" max="50" step="0.5" value="13"></div>
+        <div class="control"><label for="weatherWind">风速 <output id="weatherWindOut">8 km/h</output></label><input id="weatherWind" type="range" min="0" max="150" step="1" value="8"></div>
+        <div class="control"><label for="weatherRain">降水概率 <output id="weatherRainOut">20%</output></label><input id="weatherRain" type="range" min="0" max="100" value="20"></div>
+      </div>
+      <div class="control"><label for="weatherCondition">天气状况</label><select id="weatherCondition"><option value="clear">晴</option><option value="partly_cloudy" selected>多云</option><option value="cloudy">阴</option><option value="rain">雨</option><option value="showers">阵雨</option><option value="snow">雪</option><option value="fog">雾</option><option value="thunderstorm">雷雨</option></select></div>
+      <div class="control"><label for="weatherFeels">体感温度 <output id="weatherFeelsOut">17.6°C</output></label><input id="weatherFeels" type="range" min="-45" max="55" step="0.1" value="17.6"></div>
+      <div class="usage-actions"><button class="btn primary" id="applyWeatherDemo">应用天气数据</button><button class="btn" id="toggleWeatherConnection">模拟天气断网</button></div>
+      <details class="json-details"><summary>查看 / 编辑天气 JSON</summary><textarea id="weatherJson" spellcheck="false" aria-label="在线天气 JSON"></textarea><button class="btn" id="applyWeatherJson" style="width:100%;margin-top:7px">应用天气 JSON</button></details>
+      <div class="split"></div>
+      <div class="status-line"><strong style="font-size:11px;color:var(--ink)">室内环境传感器 / OPTIONAL</strong><span class="status-pill" id="sensorStatus">NOT INSTALLED</span></div>
+      <div class="control"><label for="temperature">室内温度 <output id="temperatureOut">21.6°C</output></label><input id="temperature" type="range" min="-10" max="45" step="0.1" value="21.6"></div>
+      <div class="control"><label for="humidity">室内湿度 <output id="humidityOut">38%</output></label><input id="humidity" type="range" min="0" max="100" value="38"></div>
+      <button class="btn" id="toggleSensorConnection" style="width:100%;margin-top:7px">模拟室内传感器连接状态</button>
+      <p class="hint">天气数据模拟在线天气服务，当前不执行真实 API 请求。H716 可通过 Wi-Fi 获取室外天气；外接 SHT40 等传感器仅作为室内温湿度扩展，不是显示天气的必要硬件。地点、服务商和更新周期仍待确定。</p>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>事件日志 / EVENT LOG</h2><button class="btn ghost" id="clearLog">清空</button></div>
+      <div class="log" id="eventLog" role="log" aria-live="polite"></div>
+    </section>
+  </aside>
+</main>
+<footer class="footer"><span>NIVEA INK · SIMULATOR V0.15 · M6.1</span><span>H716：960 × 540 横屏逻辑画布 / 16 灰阶目标；GT911 左右滑动切页，IO21 切换一级区域；天气可由 Wi-Fi 在线获取；LIFE / TODAY 保留日期时间、今日安排与室外天气三个信息区，室内传感器为可选扩展。</span></footer>
+<script>
+'use strict';
+const W=960,H=540,DESIGN_W=800,DESIGN_H=480,SCALE_X=W/DESIGN_W,SCALE_Y=H/DESIGN_H,$=id=>document.getElementById(id);
+const SECTIONS={
+ work:{label:'WORK',zh:'工作',defaultPage:'overview',pages:[
+  {id:'overview',name:'工作首页',desc:'妮薇娅立绘、Codex 额度与 Token 统计、最新消息与音乐'},
+  {id:'codex',name:'Codex 消息',desc:'Codex 任务消息、进度、完成与错误，只读展示'},
+  {id:'music',name:'音乐详情',desc:'当前歌曲、歌手与播放状态，只读展示'},
+  {id:'github',name:'GitHub 仓库',desc:'公开仓库与开发活动。可导入协议测试样本。'}]},
+ life:{label:'LIFE',zh:'生活',defaultPage:'today',pages:[
+  {id:'today',name:'今日',desc:'日期、时间、温度、湿度与待定的今日安排'},
+  {id:'nivea',name:'妮薇娅',desc:'预设角色动作序列，自动循环演示'},
+  {id:'focus',name:'专注',desc:'专注状态与计时信息展示；具体内容待定'},
+  {id:'news',name:'新闻',desc:'RSS 待接入，当前未配置'}]},
+ system:{label:'SYSTEM',zh:'系统',defaultPage:'device',pages:[
+  {id:'device',name:'设备状态',desc:'电池、ED047TC1 屏幕、RTC、供电与存储状态'},
+  {id:'connections',name:'连接管理',desc:'Wi-Fi、电脑与手机数据连接状态'},
+  {id:'hardware',name:'硬件管理',desc:'触控、用户按键、外接传感器与板载接口状态'},
+  {id:'display',name:'显示设置',desc:'960 × 540 横屏、16 级灰阶、刷新与图像转换'},
+  {id:'maintenance',name:'系统维护',desc:'固件版本、运行日志与维护信息'}]}
+};
+const state={section:'work',page:'overview',codex:74,weekly:42,battery:86,temp:21.6,humidity:38,avatar:null,computerOnline:true,phoneOnline:false,computerHasCache:true,phoneHasCache:false,calendarDemo:false,calendarHasCache:false,musicSource:'computer',musicHasCache:{computer:true,phone:false},lastComputerSync:'',lastPhoneSync:'—',lastMusicSync:'',lastSensorRead:'',environmentSensorOnline:false,sensorHasCache:false,weatherOnline:true,weatherHasCache:true,lastWeatherSync:'',weather:{type:'weather.current',schemaVersion:1,source:'internet',provider:'demo',updatedAt:new Date().toISOString(),location:{name:'示例地点'},data:{temperatureC:18.4,relativeHumidity:56,conditionCode:'partly_cloudy',conditionText:'多云',apparentTemperatureC:17.6,windSpeedKph:8,precipitationProbability:20,todayHighC:21,todayLowC:13}},charging:false,codexUsage:null,niveaAnim:{playing:true,currentFrame:0,fps:4,spriteSheet:null,cols:4,rows:1}};
+const screen=$('screen'),ctx=screen.getContext('2d',{willReadFrequently:true}),buffer=document.createElement('canvas');buffer.width=W;buffer.height=H;const g=buffer.getContext('2d',{willReadFrequently:true});
+let busy=false,pending=null,shown=null,firstRefresh=true,refreshCount=0,lastPage=null,animationTimer=null;
+const REFRESH_MS={partial:600,fast:2800,full:3500};
+const pageMeta=()=>SECTIONS[state.section].pages.find(p=>p.id===state.page);
+const timeNow=()=>new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});
+const dateNow=()=>new Date().toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric',weekday:'long'});
+state.lastComputerSync=timeNow();state.lastSensorRead='—';state.lastWeatherSync=timeNow();state.lastMusicSync=timeNow();
+const sourceConnected=source=>source==='computer'?state.computerOnline:source==='phone'?state.phoneOnline:false;
+const sourceHasCache=source=>source==='computer'?state.computerHasCache:source==='phone'?state.phoneHasCache:false;
+const sourceName=source=>source==='computer'?'COMPUTER':source==='phone'?'PHONE':'NO SOURCE';
+const TOKEN_YI=100000000;
+const toISODateOffset=daysAgo=>{const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()-daysAgo);return d.toISOString().slice(0,10)};
+const WEATHER_CONDITIONS={clear:'晴',partly_cloudy:'多云',cloudy:'阴',rain:'雨',showers:'阵雨',snow:'雪',fog:'雾',thunderstorm:'雷雨'};
+function weatherPayload(){return JSON.parse(JSON.stringify(state.weather))}
+function syncWeatherJson(){const el=$('weatherJson');if(el)el.value=JSON.stringify(weatherPayload(),null,2)}
+function validateWeather(payload){
+ if(!payload||payload.type!=='weather.current'||payload.schemaVersion!==1||payload.source!=='internet'||!payload.location||!payload.data)throw new Error('数据结构不匹配：需要 weather.current / schemaVersion=1 / source=internet');
+ if(typeof payload.updatedAt!=='string'||!/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(payload.updatedAt)||!Number.isFinite(Date.parse(payload.updatedAt)))throw new Error('updatedAt 必须是带时区的 ISO 8601 日期时间字符串');
+ if(typeof payload.provider!=='string'||!payload.provider.trim())throw new Error('provider 不能为空');
+ if(typeof payload.location.name!=='string'||!payload.location.name.trim())throw new Error('location.name 不能为空');
+ const d=payload.data,required={temperatureC:[-100,70],relativeHumidity:[0,100]},optional={apparentTemperatureC:[-100,70],windSpeedKph:[0,500],precipitationProbability:[0,100],todayHighC:[-100,70],todayLowC:[-100,70]};
+ for(const [key,[min,max]] of Object.entries(required)){if(typeof d[key]!=='number'||!Number.isFinite(d[key])||d[key]<min||d[key]>max)throw new Error(key+' 数值无效或超出范围')}
+ for(const [key,[min,max]] of Object.entries(optional)){if(d[key]!==undefined&&d[key]!==null&&(typeof d[key]!=='number'||!Number.isFinite(d[key])||d[key]<min||d[key]>max))throw new Error(key+' 数值无效或超出范围')}
+ if(typeof d.conditionCode!=='string'||!WEATHER_CONDITIONS[d.conditionCode])throw new Error('conditionCode 不受支持');
+ if(typeof d.conditionText!=='string'||!d.conditionText.trim())throw new Error('conditionText 不能为空');
+ if(Number.isFinite(d.todayLowC)&&Number.isFinite(d.todayHighC)&&d.todayLowC>d.todayHighC)throw new Error('今日最低温不能高于最高温');
+ return payload;
+}
+function syncWeatherControls(){const d=state.weather.data;$('weatherLocation').value=state.weather.location.name;$('weatherTemp').value=d.temperatureC;$('weatherHumidity').value=d.relativeHumidity;$('weatherHigh').value=Number.isFinite(d.todayHighC)?d.todayHighC:0;$('weatherLow').value=Number.isFinite(d.todayLowC)?d.todayLowC:0;$('weatherWind').value=Number.isFinite(d.windSpeedKph)?d.windSpeedKph:0;$('weatherRain').value=Number.isFinite(d.precipitationProbability)?d.precipitationProbability:0;$('weatherCondition').value=d.conditionCode;$('weatherFeels').value=Number.isFinite(d.apparentTemperatureC)?d.apparentTemperatureC:0;[['weatherTemp',d.temperatureC,'°C'],['weatherHumidity',d.relativeHumidity,'%'],['weatherHigh',d.todayHighC,'°C'],['weatherLow',d.todayLowC,'°C'],['weatherWind',d.windSpeedKph,' km/h'],['weatherRain',d.precipitationProbability,'%'],['weatherFeels',d.apparentTemperatureC,'°C']].forEach(([id,v,u])=>$(id+'Out').textContent=Number.isFinite(v)?v+u:'—');$('weatherStatus').textContent=weatherFreshness();syncWeatherJson()}
+function weatherFreshness(){return state.weatherOnline?'WEATHER · ONLINE':state.weatherHasCache?'WEATHER · OFFLINE / CACHED':'WEATHER · NO DATA'}
+function weatherUpdatedTime(){const t=Date.parse(state.weather.updatedAt);return Number.isFinite(t)?new Date(t).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}):'—'}
+function applyWeatherValues(){const location=$('weatherLocation').value.trim();if(!location)throw new Error('请填写天气地点');const n=id=>Number($(id).value);const payload={type:'weather.current',schemaVersion:1,source:'internet',provider:'demo',updatedAt:new Date().toISOString(),location:{name:location},data:{temperatureC:n('weatherTemp'),relativeHumidity:n('weatherHumidity'),conditionCode:$('weatherCondition').value,conditionText:WEATHER_CONDITIONS[$('weatherCondition').value],apparentTemperatureC:n('weatherFeels'),windSpeedKph:n('weatherWind'),precipitationProbability:n('weatherRain'),todayHighC:n('weatherHigh'),todayLowC:n('weatherLow')}};state.weather=validateWeather(payload);state.lastWeatherSync=timeNow();state.weatherHasCache=true;syncWeatherControls();log('[WEATHER] 天气数据已更新 · '+location);refresh(true)}
+function applyWeatherJSON(){try{state.weather=validateWeather(JSON.parse($('weatherJson').value));state.lastWeatherSync=timeNow();state.weatherHasCache=true;syncWeatherControls();log('[WEATHER] 已载入 weather.current JSON');refresh(true)}catch(err){log('[ERROR] 天气 JSON 导入失败：'+err.message);alert('天气 JSON 导入失败：\\n'+err.message)}}
+
+function makeDemoCodexUsage(){
+ const dailyValues=[380000000,410000000,290000000,420000000,530000000,929000000,639000000];
+ return {type:'codex.usage',schemaVersion:1,source:'computer',updatedAt:new Date().toISOString(),data:{unit:'tokens',yesterday:639000000,today:null,last7Days:3598000000,accountTotal:4259000000,dailyLast7Days:dailyValues.map((tokens,i)=>({date:toISODateOffset(7-i),tokens}))}};
+}
+function formatTokens(value){if(value===null||value===undefined||value==='')return'—';return (Number(value)/TOKEN_YI).toFixed(2)+'亿'}
+function usageFreshness(){return state.computerOnline?'COMPUTER · LIVE':state.computerHasCache?'COMPUTER · OFFLINE / CACHED':'COMPUTER · NOT CONNECTED'}
+function validateCodexUsage(payload){
+ if(!payload||payload.type!=='codex.usage'||payload.schemaVersion!==1||payload.source!=='computer'||!payload.data||payload.data.unit!=='tokens')throw new Error('数据结构不匹配：需要 schemaVersion=1、type=codex.usage、source=computer、data.unit=tokens');
+ if(typeof payload.updatedAt!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(payload.updatedAt)||!Number.isFinite(Date.parse(payload.updatedAt)))throw new Error('updatedAt 必须是带时区的 ISO 8601 日期时间字符串');
+ const d=payload.data;
+ const validTokens=(v,allowNull=false)=>((allowNull&&v===null)||(typeof v==='number'&&Number.isSafeInteger(v)&&v>=0));
+ for(const key of ['yesterday','today','last7Days','accountTotal'])if(!validTokens(d[key],key==='today'))throw new Error('字段 '+key+' 必须是非负整数 Token 数量'+(key==='today'?'或 null':''));
+ if(!Array.isArray(d.dailyLast7Days)||d.dailyLast7Days.length!==7)throw new Error('dailyLast7Days 必须包含连续 7 个日期对象');
+ let previousDay=null;
+ d.dailyLast7Days.forEach((v,i)=>{
+   if(!v||typeof v.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v.date)||!validTokens(v.tokens))throw new Error('dailyLast7Days['+i+'] 的 date 或 tokens 无效');
+   const day=Date.parse(v.date+'T00:00:00Z');
+   if(!Number.isFinite(day)||new Date(day).toISOString().slice(0,10)!==v.date)throw new Error('dailyLast7Days['+i+'] 不是有效日期');
+   if(previousDay!==null&&day!==previousDay+86400000)throw new Error('dailyLast7Days 必须按日期升序排列，且连续覆盖 7 天');
+   previousDay=day;
+ });
+ return {type:'codex.usage',schemaVersion:1,source:'computer',updatedAt:payload.updatedAt,data:{unit:'tokens',yesterday:d.yesterday,today:d.today,last7Days:d.last7Days,accountTotal:d.accountTotal,dailyLast7Days:d.dailyLast7Days.map(v=>({date:v.date,tokens:v.tokens}))}};
+}
+function codexUsagePayload(){return JSON.parse(JSON.stringify(state.codexUsage))}
+function syncCodexUsageJson(){const el=$('codexUsageJson');if(el)el.value=JSON.stringify(codexUsagePayload(),null,2)}
+function buildDailyUsageInputs(){const host=$('dailyUsageInputs');host.replaceChildren();state.codexUsage.data.dailyLast7Days.forEach((item,i)=>{const wrap=document.createElement('div');wrap.className='control';const label=document.createElement('label');label.htmlFor='dailyToken'+i;label.textContent=item.date.slice(5);const input=document.createElement('input');input.type='number';input.id='dailyToken'+i;input.min='0';input.step='0.01';input.value=(item.tokens/TOKEN_YI).toFixed(2);input.dataset.index=String(i);wrap.append(label,input);host.append(wrap)})}
+function syncCodexUsageControls(){const d=state.codexUsage.data;$('usageYesterday').value=(d.yesterday/TOKEN_YI).toFixed(2);$('usageToday').value=d.today===null?'':(d.today/TOKEN_YI).toFixed(2);$('usageLast7Days').value=(d.last7Days/TOKEN_YI).toFixed(2);$('usageAccountTotal').value=(d.accountTotal/TOKEN_YI).toFixed(2);buildDailyUsageInputs();$('usageSourceStatus').textContent=usageFreshness();$('usageUpdatedAt').textContent=state.codexUsage.updatedAt?new Date(state.codexUsage.updatedAt).toLocaleString('zh-CN',{hour12:false}):'—';syncCodexUsageJson()}
+function applyCodexUsageValues(){
+ const number=(id,allowEmpty=false)=>{const raw=$(id).value.trim();if(allowEmpty&&raw==='')return null;if(raw==='')throw new Error($(id).previousElementSibling?.textContent+' 不能为空');const n=Number(raw);if(!Number.isFinite(n)||n<0)throw new Error($(id).previousElementSibling?.textContent+' 数值无效');return Math.round(n*TOKEN_YI)};
+ const daily=state.codexUsage.data.dailyLast7Days.map((item,i)=>{const raw=$('dailyToken'+i).value.trim();if(raw==='')throw new Error('第 '+(i+1)+' 天的 Token 数值不能为空');const n=Number(raw);if(!Number.isFinite(n)||n<0)throw new Error('第 '+(i+1)+' 天的 Token 数值无效');return {date:item.date,tokens:Math.round(n*TOKEN_YI)}});
+ state.codexUsage.data={unit:'tokens',yesterday:number('usageYesterday'),today:number('usageToday',true),last7Days:number('usageLast7Days'),accountTotal:number('usageAccountTotal'),dailyLast7Days:daily};state.codexUsage.updatedAt=new Date().toISOString();if(state.computerOnline)state.computerHasCache=true;syncCodexUsageControls();log('[DATA] Codex 使用统计已更新 · '+state.codexUsage.updatedAt);refresh(true);
+}
+function applyCodexUsageJSON(){try{const payload=validateCodexUsage(JSON.parse($('codexUsageJson').value));state.codexUsage=payload;state.lastComputerSync=timeNow();if(state.computerOnline)state.computerHasCache=true;syncCodexUsageControls();log('[BRIDGE] 已载入外部 Codex 使用统计 JSON');refresh(true)}catch(err){log('[ERROR] Codex JSON 导入失败：'+err.message);alert('Codex JSON 导入失败：\n'+err.message)}}
+
+function sourceFreshness(source){if(source==='none')return'无活动来源';return sourceConnected(source)?sourceName(source)+' · LIVE':sourceHasCache(source)?sourceName(source)+' · OFFLINE / CACHED':sourceName(source)+' · NOT CONNECTED'}
+function musicSourceStatus(){return sourceFreshness(state.musicSource)}
+function syncMusicSource(){if(state.musicSource!=='none'&&sourceConnected(state.musicSource)){state.musicHasCache[state.musicSource]=true;state.lastMusicSync=timeNow()}}
+
+
+const DISPLAY_GEOMETRY={diagonalIn:4.7,nativeW:540,nativeH:960,ratioW:960,ratioH:540,nominalWidthMm:104.05,nominalHeightMm:58.53,ppi:234.35,pixelPitchMm:0.1084,boardWidthMm:121,boardHeightMm:67,boardDepthMm:12};
+const previewState={mode:'eink',physicalScale:100};
+function updatePhysicalDimensions(){
+ const scale=previewState.physicalScale/100;
+ const wrap=$('screenWrap');
+ wrap.style.width=(DISPLAY_GEOMETRY.nominalWidthMm*scale)+'mm';
+ wrap.style.height=(DISPLAY_GEOMETRY.nominalHeightMm*scale)+'mm';
+ $('physicalScaleOut').textContent=previewState.physicalScale+'%';
+}
+function setPreviewMode(mode,quiet=false){
+ if(!['native','physical','eink'].includes(mode))return;
+ previewState.mode=mode;
+ const wrap=$('screenWrap'),frame=$('deviceFrame'),cal=$('physicalCalibration');
+ wrap.classList.remove('mode-native','mode-physical','mode-eink');
+ wrap.classList.add('mode-'+mode);
+ frame.classList.toggle('native-frame',mode==='native');
+ frame.classList.toggle('physical-frame',mode==='physical');
+ document.querySelectorAll('[data-preview-mode]').forEach(btn=>btn.classList.toggle('active',btn.dataset.previewMode===mode));
+ cal.classList.toggle('hide',mode!=='physical');
+ if(mode==='native'){
+   wrap.style.width='960px';wrap.style.height='540px';
+   $('previewNote').textContent='原生像素 1:1：960 × 540 横屏画布，一个逻辑像素对应一个 CSS 像素。面板原生标称 540 × 960，设备端需旋转 90°；浏览器缩放与显示器 DPI 会影响实际观感。';
+   $('screenTechnical').textContent='960 × 540 · '+($('colorMode').value==='gray16'?'16 灰阶':'1-bit')+' · 逻辑像素 1:1（CSS px）';
+ }else if(mode==='physical'){
+   updatePhysicalDimensions();
+   $('previewNote').textContent='近似实际尺寸：按 4.7 英寸标称对角线与 16:9 横屏比例估算有效显示区约 104.05 × 58.53 mm。请将浏览器缩放设为 100%，并用实体尺校准；此值不代表已实测的面板有效区。';
+   $('screenTechnical').textContent='960 × 540 · '+($('colorMode').value==='gray16'?'16 灰阶':'1-bit')+' · 约 '+(DISPLAY_GEOMETRY.nominalWidthMm*previewState.physicalScale/100).toFixed(1)+' × '+(DISPLAY_GEOMETRY.nominalHeightMm*previewState.physicalScale/100).toFixed(1)+' mm · 校准 '+previewState.physicalScale+'%';
+ }else{
+   wrap.style.width='100%';wrap.style.height='';
+   $('previewNote').textContent='电子纸观感：模拟克制的纸白底色与 16 级灰阶量化，不添加噪点或模糊；不代表真实屏幕反射、墨水颗粒、视角或刷新波形。';
+   $('screenTechnical').textContent='960 × 540 · 16 灰阶目标 · 理论约 234.35 PPI / 0.1084 mm 每像素';
+ }
+ if(!quiet)log('[DISPLAY] 预览模式切换：'+({native:'原生像素 1:1',physical:'近似实际尺寸',eink:'电子纸观感'}[mode]));
+}
+
+function log(message){const el=document.createElement('div');el.className='log-entry';const t=document.createElement('span');t.className='time';t.textContent=timeNow();el.append(t,document.createTextNode(message));$('eventLog').prepend(el);while($('eventLog').children.length>70)$('eventLog').lastChild.remove()}
+function text(s,x,y,size=20,bold=false,align='left',mono=false){g.save();g.translate(x,y);g.scale(SCALE_Y/SCALE_X,1);g.fillStyle='#111';const family=mono?'ui-monospace,Consolas,monospace':'"OpenAI Sans","Source Han Sans SC","Noto Sans CJK SC",Arial,sans-serif';g.font=`${bold?'700':'400'} ${size}px ${family}`;g.textAlign=align;g.textBaseline='alphabetic';g.fillText(String(s),0,0);g.restore()}
+function line(x1,y1,x2,y2,width=1){g.strokeStyle='#111';g.lineWidth=width;g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke()}
+function box(x,y,w,h,fill=false){g.strokeStyle='#111';g.lineWidth=1;g.beginPath();g.rect(x,y,w,h);if(fill){g.fillStyle='#111';g.fill()}else g.stroke()}
+function bar(x,y,w,h,value){g.strokeStyle='#111';g.lineWidth=1;g.strokeRect(x,y,w,h);g.fillStyle='#111';g.fillRect(x+2,y+2,Math.max(0,(w-4)*Math.max(0,Math.min(100,value))/100),h-4)}
+function commonHeader(){
+ g.fillStyle='#fff';g.fillRect(0,0,W,H);
+ text('NIVEA INK',32,30,17,true);
+ text('ESP32-S3  /  E-PAPER TERMINAL',32,45,8,false);
+ const linkCount=Number(state.computerOnline)+Number(state.phoneOnline);
+ text('DATA LINKS '+linkCount+'/2',535,29,9,true,'right');
+ g.beginPath();g.arc(548,25,3,0,Math.PI*2);g.fillStyle=linkCount?'#111':'#fff';g.fill();g.strokeStyle='#111';g.lineWidth=1;g.stroke();
+ text(timeNow(),666,30,15,true,'right',true);
+ g.strokeStyle='#111';g.lineWidth=1;g.strokeRect(694,17,34,14);g.fillStyle='#111';g.fillRect(729,21,3,6);g.fillRect(697,20,Math.max(0,28*state.battery/100),8);text(state.battery+'%',770,29,11,true,'right',true);
+ if(state.battery<=15)text('LOW BATTERY',768,47,8,true,'right');
+ line(32,56,768,56,1);
+ const pages=SECTIONS[state.section].pages;const currentIndex=pages.findIndex(p=>p.id===state.page);
+ text(String(currentIndex+1).padStart(2,'0')+' / '+pages.length,768,82,9,true,'right',true);
+}
+function sectionTitle(title,kicker){text(kicker||SECTIONS[state.section].label,32,82,10,true);text(title,32,119,29,true)}
+function drawAvatar(x,y,w,h){
+ if(state.avatar){const im=state.avatar;const outW=w*SCALE_X,outH=h*SCALE_Y,scale=Math.min(outW/im.width,outH/im.height),dw=im.width*scale/SCALE_X,dh=im.height*scale/SCALE_Y;g.save();g.beginPath();g.rect(x,y,w,h);g.clip();g.drawImage(im,x+(w-dw)/2,y+(h-dh)/2,dw,dh);g.restore();return}
+ const cx=x+w/2;g.save();g.translate(cx,y+8);g.strokeStyle='#111';g.lineWidth=2.2;
+ // restrained line-art stand-in; replace with Nivea portrait asset when supplied
+ g.beginPath();g.moveTo(-48,92);g.quadraticCurveTo(-74,30,-42,6);g.lineTo(-54,-19);g.lineTo(-20,-7);g.quadraticCurveTo(0,-18,20,-7);g.lineTo(54,-19);g.lineTo(42,6);g.quadraticCurveTo(74,30,48,92);g.stroke();
+ g.beginPath();g.ellipse(0,52,38,48,0,0,Math.PI*2);g.stroke();
+ g.beginPath();g.moveTo(-25,39);g.quadraticCurveTo(0,22,25,39);g.moveTo(-17,55);g.lineTo(-8,55);g.moveTo(8,55);g.lineTo(17,55);g.moveTo(-10,75);g.quadraticCurveTo(0,81,10,75);g.stroke();
+ g.beginPath();g.moveTo(-35,91);g.quadraticCurveTo(-83,106,-95,183);g.quadraticCurveTo(-48,169,-29,126);g.moveTo(35,91);g.quadraticCurveTo(83,106,95,183);g.quadraticCurveTo(48,169,29,126);g.stroke();
+ g.beginPath();g.moveTo(-29,93);g.quadraticCurveTo(-22,133,-27,211);g.lineTo(27,211);g.quadraticCurveTo(22,133,29,93);g.stroke();
+ g.restore();text('NIVEA',x+w/2,y+h-22,12,true,'center');
+}
+function drawOverview(){
+ text('WORK / OVERVIEW',32,82,10,true);
+ text('工作概览',32,119,29,true);
+ // Swiss grid: quota column, compact statistical field, portrait column.
+ text('CODEX  /  5H WINDOW',32,154,10,true);
+ if(!state.computerOnline)text('CACHED',244,154,9,true,'right');
+ text(state.codex+'%',32,236,78,true,'left',true);
+ text('5H 剩余',36,259,11);
+ line(32,275,244,275,1);
+ text('WEEKLY',32,302,10,true);
+ text(state.weekly+'%',32,348,34,true,'left',true);
+ bar(126,326,118,11,state.weekly);
+ text('WEEKLY 剩余',126,351,9);
+
+ const usage=state.codexUsage.data;
+ const sx=280, sw=200, colW=92, gap=16;
+ line(260,145,260,372,1);
+ text('CODEX USAGE  /  TOKENS',sx,154,9,true);
+ text(state.computerOnline?'LIVE':state.computerHasCache?'OFFLINE / CACHED':'NOT CONNECTED',sx+sw,154,8,true,'right');
+ // Row 1: yesterday and today.
+ text('昨日',sx,179,10,false);
+ text('今日',sx+colW+gap,179,10,false);
+ text(formatTokens(usage.yesterday),sx,210,22,true);
+ text(formatTokens(usage.today),sx+colW+gap,210,22,true);
+ line(sx,221,sx+sw,221,.8);
+ // Row 2: rolling seven-day total and account lifetime total.
+ text('近 7 日 TOKEN',sx,243,9,false);
+ text('账号累计',sx+colW+gap,243,9,false);
+ text(formatTokens(usage.last7Days),sx,273,19,true);
+ text(formatTokens(usage.accountTotal),sx+colW+gap,273,19,true);
+ line(sx,285,sx+sw,285,.8);
+ // Seven completed daily bars. Exact values remain in the external data object.
+ text('账号近 7 日',sx,305,9,true);
+ const daily=usage.dailyLast7Days||[];
+ const chartX=sx,chartTop=316,chartBottom=355,chartW=sw;
+ const maxVal=Math.max(1,...daily.map(v=>Number(v.tokens)||0));
+ const step=chartW/7,barW=10;
+ daily.forEach((item,i)=>{
+   const value=Math.max(0,Number(item.tokens)||0);
+   const h=Math.max(value>0?2:0,(chartBottom-chartTop)*(value/maxVal));
+   const x=chartX+i*step+(step-barW)/2,y=chartBottom-h;
+   g.fillStyle='#111';g.fillRect(x,y,barW,h);
+   if(i===daily.length-1){g.strokeStyle='#111';g.lineWidth=1;g.strokeRect(x-2,y-2,barW+4,h+4)}
+   const label=String(item.date||'').slice(-2);
+   text(label,x+barW/2,370,8,false,'center',true);
+ });
+ line(sx,chartBottom,sx+sw,chartBottom,.7);
+
+ line(32,382,480,382,1);
+ text('CODEX MESSAGE',32,400,9,true);
+ text('正在整理 Nivea Ink 的页面结构与视觉规范',32,423,13,true);
+ text(state.computerOnline?'进行中':'离线 · '+state.lastComputerSync,32,442,9);
+ line(32,452,480,452,1);
+ text('MUSIC',32,472,9,true);
+ text(state.musicSource==='none'?'无活动播放源':('golden hour  —  JVKE  /  '+sourceName(state.musicSource)),88,472,10,false);
+ text('NIVEA INK',768,472,9,true,'right');
+ line(497,82,497,455,1);
+ drawAvatar(518,94,236,342);
+}
+function drawCodex(){
+ sectionTitle('Codex 消息','WORK / CODEX');
+ text('当前任务',32,153,10,true);text(state.computerOnline?'在线':'离线缓存',768,153,9,true,'right');
+ text('Nivea Ink 页面与数据结构调整',32,181,19,true);
+ line(32,198,768,198,1.2);
+ const messages=[
+  ['10:32','MESSAGE','已完成触控滑动与 IO21 一级区域切换逻辑。'],
+  ['10:29','PROGRESS','正在校准 960 × 540 页面网格与排版层级。'],
+  ['10:26','COMPLETED','已移除设备屏幕内软导航、返回和确认操作。'],
+  ['10:24','ERROR','动画素材尚未导入，当前使用示意帧。']
+ ];
+ messages.forEach((m,i)=>{const y=218+i*47;text(m[0],32,y,10,false,'left',true);text(m[1],112,y,9,true);text(m[2],112,y+19,12);if(i<messages.length-1)line(32,y+29,768,y+29,.7)});
+}
+function drawMusic(){
+ sectionTitle('音乐详情','WORK / MUSIC');
+ box(32,153,236,236);line(32,271,268,271,1);line(150,153,150,389,1);
+ g.beginPath();g.arc(150,271,78,0,Math.PI*2);g.stroke();g.beginPath();g.arc(150,271,16,0,Math.PI*2);g.stroke();g.beginPath();g.arc(150,271,4,0,Math.PI*2);g.fillStyle='#111';g.fill();
+ text('MUSIC',32,414,9,true);
+ if(state.musicSource==='none'){
+  text('暂无播放',306,210,28,true);
+  text('—',306,250,16,false);
+  return;
+ }
+ const source=state.musicSource,connected=sourceConnected(source),cached=sourceHasCache(source);
+ if(!connected&&!cached){
+  text('暂无音乐数据',306,210,28,true);
+  text('设备未连接',306,250,13);
+  return;
+ }
+ text('golden hour',306,202,34,true);
+ text('JVKE  /  Piano & Violin Version',307,231,14);
+ line(306,260,768,260,1);
+ text('PLAYBACK',306,290,10,true);text(connected?'ONLINE':'CACHED',768,290,10,true,'right');
+ bar(306,309,462,9,38);
+ text('01:18',306,340,11,false,'left',true);text('03:24',768,340,11,false,'right',true);
+ text(source==='phone'?'PHONE':'COMPUTER',306,385,10,true);
+ text(state.lastMusicSync,306,410,10);
+}
+function drawToday(){
+ const weatherAvailable=state.weatherOnline||state.weatherHasCache;
+ const wd=state.weather.data;
+ sectionTitle('今日','LIFE / TODAY');
+ text(dateNow(),32,157,13);
+ text(timeNow(),32,244,76,true,'left',true);
+ line(414,139,414,275,1);
+ text('WEATHER',450,157,10,true);
+ text(weatherAvailable?state.weather.location.name+'  /  '+wd.conditionText:'—',450,181,11,true);
+ text('室外温度',450,203,10);
+ text(weatherAvailable?wd.temperatureC.toFixed(1):'—',450,245,39,true,'left',true);text('°C',535,244,14,true);
+ line(580,193,580,255,1);
+ text('相对湿度',608,203,10);
+ text(weatherAvailable?String(wd.relativeHumidity):'—',608,245,39,true,'left',true);text('%',674,244,14,true);
+ const feels=weatherAvailable&&Number.isFinite(wd.apparentTemperatureC)?'体感 '+wd.apparentTemperatureC.toFixed(1)+'°C':'';
+ const wind=weatherAvailable&&Number.isFinite(wd.windSpeedKph)?'风 '+wd.windSpeedKph+' km/h':'';
+ const status=state.weatherOnline?'在线':state.weatherHasCache?'缓存':'离线';
+ text([status,feels,wind].filter(Boolean).join('  ·  '),768,270,8.5,false,'right');
+ const range=weatherAvailable&&Number.isFinite(wd.todayLowC)&&Number.isFinite(wd.todayHighC)?'高 '+wd.todayHighC+'°  /  低 '+wd.todayLowC+'°':'';
+ const rain=weatherAvailable&&Number.isFinite(wd.precipitationProbability)?'降水 '+wd.precipitationProbability+'%':'';
+ const indoor=(state.environmentSensorOnline||state.sensorHasCache)?'室内 '+state.temp.toFixed(1)+'°C / '+state.humidity+'%':'';
+ text([range,rain,indoor].filter(Boolean).join('  ·  '),768,287,8.5,false,'right');
+ line(32,302,768,302,1.2);
+ text('今日安排',32,342,18,true);
+ if(!state.calendarDemo){
+  text('暂无日程',32,400,15,true);
+ }else{
+  const available=state.phoneOnline,hasCache=state.calendarHasCache;
+  if(available||hasCache){
+   const rows=[['09:00','课程 / 自由安排'],['14:00','项目开发'],['20:00','阅读与休息']];
+   rows.forEach((r,i)=>{const y=386+i*25;text(r[0],32,y,11,true,'left',true);text(r[1],132,y,12);if(i<2)line(32,y+9,768,y+9,.7)});
+  }else{
+   text('暂无日程',32,400,15,true);
+  }
+ }
+}
+function getAnimationFrameCount(){return state.niveaAnim.spriteSheet?Math.max(1,state.niveaAnim.cols*state.niveaAnim.rows):12}
+function drawNiveaPlaceholder(x,y,w,h,frame){
+ const phase=Math.floor((frame%12)/3),sub=frame%3,breath=[-2,0,2][sub],cx=x+w*.5,cy=y+h*.40;
+ g.save();g.translate(cx,cy+breath);g.scale(.82,.82);g.strokeStyle='#111';g.lineWidth=2.2;g.lineCap='round';g.lineJoin='round';
+ // Tail silhouette
+ g.beginPath();g.moveTo(34,104);g.bezierCurveTo(104,132,120,186,72,202);g.bezierCurveTo(35,214,18,188,43,176);g.stroke();
+ // Wings: folded in idle/greeting, extended in the wing-spread sequence
+ const spread=phase===2?1:phase===3?.55:phase===1?.2:0;
+ g.beginPath();g.moveTo(-34,76);g.bezierCurveTo(-95,38,-150,12,-178,-18+spread*18);g.bezierCurveTo(-161,28,-153,63,-126,82);g.bezierCurveTo(-154,76,-168,88,-176,108);g.bezierCurveTo(-116,122,-77,113,-42,98);g.stroke();
+ g.beginPath();g.moveTo(34,76);g.bezierCurveTo(95,38,150,12,178,-18+spread*18);g.bezierCurveTo(161,28,153,63,126,82);g.bezierCurveTo(154,76,168,88,176,108);g.bezierCurveTo(116,122,77,113,42,98);g.stroke();
+ // Long hair and horns
+ g.beginPath();g.moveTo(-38,8);g.quadraticCurveTo(-62,65,-49,142);g.quadraticCurveTo(-24,174,-17,120);g.moveTo(38,8);g.quadraticCurveTo(62,65,49,142);g.quadraticCurveTo(24,174,17,120);g.stroke();
+ g.beginPath();g.moveTo(-25,-54);g.lineTo(-42,-94);g.lineTo(-8,-69);g.moveTo(25,-54);g.lineTo(42,-94);g.lineTo(8,-69);g.stroke();
+ // Face, fringe and facial features
+ g.beginPath();g.ellipse(0,-22,39,49,phase===3?.12:0,0,Math.PI*2);g.stroke();
+ g.beginPath();g.moveTo(-38,-37);g.quadraticCurveTo(-12,-73,8,-49);g.quadraticCurveTo(30,-66,39,-36);g.moveTo(-35,-26);g.quadraticCurveTo(-20,-9,-18,12);g.moveTo(35,-26);g.quadraticCurveTo(20,-9,18,12);g.stroke();
+ g.beginPath();g.moveTo(-18,-20);g.lineTo(-8,-20);g.moveTo(8,-20);g.lineTo(18,-20);g.moveTo(-7,2);g.quadraticCurveTo(0,7,7,2);g.stroke();
+ // Neck and dress
+ g.beginPath();g.moveTo(-13,24);g.lineTo(-13,43);g.moveTo(13,24);g.lineTo(13,43);g.moveTo(-13,40);g.quadraticCurveTo(-55,51,-65,103);g.lineTo(-44,160);g.quadraticCurveTo(0,174,44,160);g.lineTo(65,103);g.quadraticCurveTo(55,51,13,40);g.stroke();
+ g.beginPath();g.moveTo(-44,160);g.quadraticCurveTo(-22,130,0,160);g.quadraticCurveTo(22,130,44,160);g.stroke();
+ // Arms: one raised during greeting
+ g.beginPath();g.moveTo(-53,67);g.quadraticCurveTo(-82,93,-70,130);g.lineTo(-47,144);g.stroke();
+ if(phase===1){g.beginPath();g.moveTo(53,67);g.quadraticCurveTo(88,40,80,-8);g.lineTo(93,-24);g.moveTo(80,-8);g.lineTo(67,-22);g.moveTo(80,-8);g.lineTo(96,-7);g.stroke()}
+ else{g.beginPath();g.moveTo(53,67);g.quadraticCurveTo(82,93,70,130);g.lineTo(47,144);g.stroke()}
+ // Wing detail lines
+ if(spread>.1){g.beginPath();g.moveTo(-42,76);g.lineTo(-151,2);g.moveTo(-49,91);g.lineTo(-145,62);g.moveTo(42,76);g.lineTo(151,2);g.moveTo(49,91);g.lineTo(145,62);g.stroke()}
+ g.restore();
+}
+function renderAnimationFrame(){if(state.page!=='nivea')return;const frame=render();ctx.putImageData(frame,0,0);shown=ctx.getImageData(0,0,W,H);lastPage=state.page}
+function stopAnimationLoop(){if(animationTimer){clearInterval(animationTimer);animationTimer=null}}
+function startAnimationLoop(){stopAnimationLoop();if(!state.niveaAnim.playing)return;animationTimer=setInterval(()=>{if(state.page!=='nivea')return;state.niveaAnim.currentFrame=(state.niveaAnim.currentFrame+1)%getAnimationFrameCount();renderAnimationFrame();updateAnimationUI()},1000/Math.max(1,state.niveaAnim.fps))}
+function updateAnimationUI(){if(!$('animationToggle'))return;$('animationToggle').textContent=state.niveaAnim.playing?'暂停动画':'播放动画';$('animationStatus').textContent=state.niveaAnim.playing?'自动循环播放':'已暂停';$('animationSpeed').value=state.niveaAnim.fps;$('animationSpeedOut').textContent=state.niveaAnim.fps+' FPS'}
+function toggleAnimation(){state.niveaAnim.playing=!state.niveaAnim.playing;if(state.niveaAnim.playing)startAnimationLoop();else stopAnimationLoop();updateAnimationUI();log('[NIVEA] 网页动画预览 '+(state.niveaAnim.playing?'继续播放':'暂停'));if(state.page==='nivea')refresh(true)}
+function stepAnimation(delta){state.niveaAnim.currentFrame=(state.niveaAnim.currentFrame+delta+getAnimationFrameCount())%getAnimationFrameCount();if(state.page==='nivea')refresh(true);updateAnimationUI();log('[NIVEA] 动画帧 '+(state.niveaAnim.currentFrame+1)+' / '+getAnimationFrameCount())}
+function drawNivea(){
+ sectionTitle('妮薇娅','LIFE / NIVEA');
+ line(32,153,768,153,1);
+ if(state.niveaAnim.spriteSheet){
+  const img=state.niveaAnim.spriteSheet,cols=Math.max(1,state.niveaAnim.cols),rows=Math.max(1,state.niveaAnim.rows),count=cols*rows;
+  const frame=state.niveaAnim.currentFrame%count,fw=img.width/cols,fh=img.height/rows,sx=(frame%cols)*fw,sy=Math.floor(frame/cols)*fh;
+  const area={x:42,y:164,w:490,h:270},scale=Math.min(area.w/fw,area.h/fh),dw=fw*scale,dh=fh*scale;
+  g.drawImage(img,sx,sy,fw,fh,area.x+(area.w-dw)/2,area.y+(area.h-dh)/2,dw,dh);
+ }else{
+  drawNiveaPlaceholder(42,164,490,270,state.niveaAnim.currentFrame);
+ }
+ line(554,164,554,434,1);
+ const names=['待机','招呼','展翼','回首'];
+ const frameCount=getAnimationFrameCount(),frame=state.niveaAnim.currentFrame%frameCount;
+ const phase=state.niveaAnim.spriteSheet?'播放中':names[Math.floor(frame/3)%4];
+ text('动作',582,198,10,true);text(phase,582,235,28,true);
+}
+let githubPreview=null, githubScroll=0, githubDetail=-1;
+function drawGitHub(){
+ sectionTitle('GitHub 仓库','WORK / GITHUB');
+ const gh=githubPreview, rows=gh?.repositories||[];
+ if(!gh){text('GitHub 未配置',32,175,24,true);return}
+ text(gh.account??'GitHub REST',32,150,14,true);
+ text('合成样本预览',768,150,11,false,'right');
+ if(gh.state!=='ready')text({unconfigured:'GitHub 未配置',auth_failed:'GitHub 鉴权失败',rate_limited:'GitHub 已限流',unavailable:'GitHub 不可用'}[gh.state],32,180,19,true);
+ if(githubDetail>=0 && rows[githubDetail]){
+  const r=rows[githubDetail];
+  text('返回',768,180,15,true,'right');text(r.id.slice(0,60),32,223,22,true);
+  text((r.language??'—')+' · '+(r.activityAt??'—'),32,253,12);
+  text(Array.from(r.description??'—').slice(0,51).join(''),32,294,16);
+  text('COMMIT  '+(r.commit??'—').slice(0,50),32,341,15);
+  text('RELEASE  '+(r.release??'—'),32,371,15);
+  return;
+ }
+ if(gh.state==='ready')text('OWNED  '+(gh.owned??'—')+'     STARS  '+(gh.stars??'—')+'     FORKS  '+(gh.forks??'—'),32,183,20,true);
+ if(gh.state==='ready'&&!rows.length)text(gh.owned===0?'没有公开仓库':'没有匹配的关注仓库',32,223,16);
+ rows.slice(githubScroll, githubScroll+4).forEach((r,i)=>{
+  const y=199+i*52;line(32,y,768,y,0.7);
+  text(r.id.slice(0,60),32,y+21,17,true);
+  text(((r.language??'—')+' / '+(r.description??'—')).slice(0,60),32,y+41,13);
+  text((r.stars??'—')+' stars / '+(r.forks??'—')+' forks',768,y+27,12,false,'right');
+ });
+}
+function drawNews(){
+ sectionTitle('新闻','LIFE / NEWS');
+ line(32,153,768,153,1);
+ text('新闻未配置 · RSS 待接入',32,243,26,true);
+}
+function drawFocus(){
+ sectionTitle('专注','LIFE / FOCUS');
+ line(32,153,768,153,1);
+ text('—',32,245,36,true);
+}
+function drawDevice(){
+ sectionTitle('设备状态','SYSTEM / DEVICE');
+ const items=[
+  ['电池电量',state.battery+'%'],
+  ['显示面板','ED047TC1 · 4.7 英寸'],
+  ['逻辑分辨率','960 × 540 · 横屏'],
+  ['灰阶模式',$('colorMode').selectedOptions[0].text],
+  ['实时时钟','PCF8563'],
+  ['电源 / 存储','USB-C · Li-Po · TF'],
+  ['默认唤醒','IO21'],
+  ['功耗参考','Wi-Fi 90–230 mA+ · 睡眠约 380 μA']
+ ];
+ items.forEach((r,i)=>{const y=151+i*34;text(String(i+1).padStart(2,'0'),32,y,9,false,'left',true);text(r[0],88,y,11);text(r[1],768,y,10,true,'right');line(32,y+10,768,y+10,.7)});
+}
+function drawConnections(){
+ sectionTitle('连接管理','SYSTEM / CONNECTIONS');
+ const music=state.musicSource==='none'?'无活动来源':sourceFreshness(state.musicSource);
+ const calendar=!state.calendarDemo?'未接入':state.phoneOnline?'手机 · 在线':state.calendarHasCache?'手机 · 缓存':'手机 · 离线';
+ const rows=[
+  ['Wi-Fi','已连接'],
+  ['电脑 / Nivea Bridge',state.computerOnline?'在线 · '+state.lastComputerSync:'离线 · '+(state.computerHasCache?'缓存':'无缓存')],
+  ['手机数据来源',state.phoneOnline?'在线 · '+state.lastPhoneSync:state.phoneHasCache?'离线 · 缓存':'未连接'],
+  ['Codex 额度与消息',state.computerOnline?'电脑端 · 在线':'电脑端 · 离线缓存'],
+  ['当前音乐数据',music],
+  ['今日安排',calendar],
+  ['在线天气',state.weatherOnline?'在线 · '+weatherUpdatedTime():state.weatherHasCache?'离线缓存 · '+weatherUpdatedTime():'无缓存'],
+  ['室内温湿度',state.environmentSensorOnline?'在线':state.sensorHasCache?'离线缓存':'未安装']
+ ];
+ rows.forEach((r,i)=>{const y=151+i*34;text(String(i+1).padStart(2,'0'),32,y,10,false,'left',true);text(r[0],88,y,13,true);text(r[1],768,y,10,false,'right');if(i<rows.length-1)line(32,y+12,768,y+12,.7)});
+}
+function drawHardware(){
+ sectionTitle('硬件管理','SYSTEM / HARDWARE');
+ const rows=[
+  ['目标板卡','LILYGO T5-4.7-S3 H716'],
+  ['主控 / 存储','ESP32-S3-WROOM-1-N16R8 · 16MB / 8MB'],
+  ['显示面板','ED047TC1 · 4.7 英寸 · 960 × 540'],
+  ['灰阶能力','16 级灰阶'],
+  ['触控','GT911 · 左右切页 / 上下滚动'],
+  ['用户按键','IO21 · 一级区域切换'],
+  ['维护按键','RST / IO0 BOOT'],
+  ['RTC / 存储','PCF8563 · TF 卡'],
+  ['无线 / 接口','Wi-Fi / BLE 5.0 · USB-C · 40-PIN'],
+  ['天气数据','Wi-Fi · 在线天气'],
+  ['室内温湿度','SHT40 · 可选'],
+  ['触控唤醒','GPIO10 → GPIO47']
+ ];
+ rows.forEach((r,i)=>{const y=147+i*26;text(String(i+1).padStart(2,'0'),32,y,8,false,'left',true);text(r[0],86,y,10,true);text(r[1],768,y,9,false,'right');if(i<rows.length-1)line(32,y+8,768,y+8,.6)});
+}
+function drawDisplay(){
+ sectionTitle('显示设置','SYSTEM / DISPLAY');
+ const rows=[
+  ['画布尺寸','960 × 540 横屏'],
+  ['面板原生方向','540 × 960 · 固件旋转 90°'],
+  ['色彩模式',$('colorMode').selectedOptions[0].text],
+  ['刷新策略',$('refreshMode').selectedOptions[0].text.split('（')[0]],
+  ['区域标记',$('showRegion').checked?'开启':'关闭']
+ ];
+ rows.forEach((r,i)=>{const y=165+i*49;text(String(i+1).padStart(2,'0'),32,y,10,false,'left',true);text(r[0],88,y,13);text(r[1],768,y,12,true,'right');line(32,y+14,768,y+14,.8)});
+}
+function drawMaintenance(){
+ sectionTitle('系统维护','SYSTEM / MAINTENANCE');
+ line(32,153,768,153,1);
+ const items=[['固件状态','尚未连接实机'],['网页模拟器','V0.15 · M6.1 · H716'],['刷新计数',refreshCount+' 次'],['日志条目',$('eventLog').children.length+' 条']];
+ items.forEach((r,i)=>{const y=205+i*43;text(r[0],32,y,13);text(r[1],768,y,13,true,'right');line(32,y+13,768,y+13,.7)});
+}
+function render(){g.setTransform(SCALE_X,0,0,SCALE_Y,0,0);commonHeader();switch(state.page){case'overview':drawOverview();break;case'codex':drawCodex();break;case'music':drawMusic();break;case'today':drawToday();break;case'nivea':drawNivea();break;case'news':drawNews();break;case'github':drawGitHub();break;case'focus':drawFocus();break;case'device':drawDevice();break;case'connections':drawConnections();break;case'hardware':drawHardware();break;case'display':drawDisplay();break;case'maintenance':drawMaintenance();break;default:drawOverview()};return quantizeDisplay(g.getImageData(0,0,W,H))}
+function quantizeDisplay(image){
+ const d=image.data,mode=$('colorMode').value,gray=new Float32Array(W*H);
+ for(let i=0,p=0;i<d.length;i+=4,p++)gray[p]=d[i]*.299+d[i+1]*.587+d[i+2]*.114;
+ if(mode==='gray16'){
+  for(let i=0,p=0;i<d.length;i+=4,p++){const v=Math.max(0,Math.min(255,Math.round(gray[p]/17)*17));d[i]=d[i+1]=d[i+2]=v;d[i+3]=255}
+  return image;
+ }
+ if(mode==='mono'){
+  for(let i=0,p=0;i<d.length;i+=4,p++){const v=gray[p]>=150?255:0;d[i]=d[i+1]=d[i+2]=v;d[i+3]=255}
+  return image;
+ }
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*W+x,old=gray[i],v=old<150?0:255,err=old-v;gray[i]=v;if(x+1<W)gray[i+1]+=err*7/16;if(y+1<H){if(x>0)gray[i+W-1]+=err*3/16;gray[i+W]+=err*5/16;if(x+1<W)gray[i+W+1]+=err/16}}
+ for(let i=0,p=0;i<d.length;i+=4,p++){const v=gray[p];d[i]=d[i+1]=d[i+2]=v;d[i+3]=255}
+ return image;
+}
+function diffRect(a,b){if(!b)return{x:0,y:0,w:W,h:H};let x0=W,y0=H,x1=-1,y1=-1;for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=(y*W+x)*4;if(a.data[i]!==b.data[i]){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}}if(x1<0)return null;x0=Math.floor(x0/8)*8;x1=Math.min(W-1,Math.ceil((x1+1)/8)*8-1);return{x:x0,y:y0,w:x1-x0+1,h:y1-y0+1}}
+function showRegion(r){const old=$('regionOverlay');if(old)old.remove();if(!$('showRegion').checked)return;const wrap=document.querySelector('.screen-wrap'),el=document.createElement('div');el.id='regionOverlay';el.style.cssText=`position:absolute;pointer-events:none;border:2px dashed #b54b3e;left:${r.x/W*100}%;top:${r.y/H*100}%;width:${r.w/W*100}%;height:${r.h/H*100}%;box-sizing:border-box`;wrap.append(el);setTimeout(()=>el.remove(),1200)}
+function refresh(force=false){const job={data:render(),page:state.page,mode:force?'full':$('refreshMode').value,force};if(busy){if(pending?.force){job.force=true;job.mode='full'}pending=job;return}runRefresh(job)}
+function runRefresh(job){const changed=diffRect(job.data,shown);if(!changed&&!job.force){$('displayState').textContent='就绪 · 无变化';return}let mode=(firstRefresh||job.force)?'full':(lastPage!==job.page&&job.mode==='partial'?'fast':job.mode);const r=mode==='partial'?changed:{x:0,y:0,w:W,h:H};busy=true;$('displayState').textContent='刷新中 · '+({full:'全屏',fast:'快速',partial:'局部'}[mode]);showRegion(r);log(`[DISPLAY] ${mode} · ${r.w}×${r.h}`);const done=()=>{ctx.putImageData(job.data,0,0,r.x,r.y,r.w,r.h);shown=ctx.getImageData(0,0,W,H);lastPage=job.page;firstRefresh=false;busy=false;refreshCount++;$('refreshCount').textContent=refreshCount;$('refreshArea').textContent=r.w+' × '+r.h;$('displayState').textContent='就绪 · '+SECTIONS[state.section].label+' / '+state.page.toUpperCase();if(pending){const p=pending;pending=null;runRefresh(p)}};if($('simulateDelay').checked)setTimeout(done,REFRESH_MS[mode]);else done()}
+function updateUI(){
+ $('connectionText').textContent='数据源 '+(Number(state.computerOnline)+Number(state.phoneOnline))+'/2';
+ $('phoneStatus').textContent=state.phoneOnline?'已连接':'未连接';
+ $('sensorStatus').textContent=state.environmentSensorOnline?'INDOOR SENSOR · ONLINE':state.sensorHasCache?'INDOOR SENSOR · CACHED':'OPTIONAL · NOT INSTALLED';if($('weatherStatus'))$('weatherStatus').textContent=weatherFreshness();
+ document.querySelectorAll('[data-section]').forEach(b=>b.classList.toggle('active',b.dataset.section===state.section));
+ const nav=$('subnav');nav.replaceChildren();const pages=SECTIONS[state.section].pages;
+ pages.forEach((p,i)=>{const b=document.createElement('button');b.className='subnav-item'+(p.id===state.page?' active':'');b.innerHTML=`<span class="num">${String(i+1).padStart(2,'0')}</span><span class="subcopy"><b>${p.name}</b><small>${p.desc}</small></span><span class="chev">›</span>`;b.onclick=()=>goPage(p.id);nav.append(b)});
+ const meta=pageMeta();$('pagePath').textContent=SECTIONS[state.section].label+' / '+state.page.toUpperCase();$('pageDescription').textContent=meta?.desc||'';
+ $('focusHint').textContent='左右滑动：组内切页 · 上下滑动：滚动 · IO21：切换一级区域';if($('usageSourceStatus'))$('usageSourceStatus').textContent=usageFreshness();
+}
+function setSection(section){if(!SECTIONS[section])return;state.section=section;state.page=SECTIONS[section].defaultPage;githubScroll=0;githubDetail=-1;updateUI();log('[NAV] IO21 USER → '+SECTIONS[section].label+' / '+state.page.toUpperCase());refresh()}
+function goPage(id){for(const [section,obj] of Object.entries(SECTIONS)){if(obj.pages.some(p=>p.id===id)){state.section=section;state.page=id;githubScroll=0;githubDetail=-1;updateUI();log('[SIM NAV] 直接跳转 '+obj.label+' / '+id.toUpperCase());refresh();return}}}
+function cyclePage(delta){
+ const pages=SECTIONS[state.section].pages,index=pages.findIndex(p=>p.id===state.page),next=index+delta;
+ if(next<0||next>=pages.length)return;
+ goPage(pages[next].id);
+}
+function scrollPage(delta){
+ if(state.page!=='github'||githubDetail>=0)return;
+ githubScroll=Math.max(0,Math.min((githubPreview?.repositories.length??0)-4,githubScroll+delta));refresh();
+}
+function cycleSection(){const order=['work','life','system'],index=order.indexOf(state.section),next=order[(index+1)%order.length];setSection(next)}
+function bindRange(id,key,unit='%'){const el=$(id),out=$(id+'Out');el.addEventListener('input',()=>{state[key]=Number(el.value);if((key==='temp'||key==='humidity')&&state.environmentSensorOnline)state.lastSensorRead=timeNow();if((key==='codex'||key==='weekly')&&state.computerOnline)state.lastComputerSync=timeNow();out.textContent=state[key]+unit;refresh()});el.addEventListener('change',()=>log('[DATA] '+key+' = '+state[key]+unit))}
+[['codexQuota','codex','%'],['weeklyQuota','weekly','%'],['batteryLevel','battery','%'],['temperature','temp','°C'],['humidity','humidity','%']].forEach(x=>bindRange(...x));
+state.codexUsage=makeDemoCodexUsage();
+syncWeatherControls();
+[['weatherTemp','°C'],['weatherHumidity','%'],['weatherHigh','°C'],['weatherLow','°C'],['weatherWind',' km/h'],['weatherRain','%'],['weatherFeels','°C']].forEach(([id,unit])=>{const el=$(id),out=$(id+'Out');el.addEventListener('input',()=>{out.textContent=el.value+unit});});
+$('weatherLocation').addEventListener('change',()=>{state.weather.location.name=$('weatherLocation').value.trim()||'未设置地点';syncWeatherJson();refresh(true)});
+$('weatherCondition').addEventListener('change',()=>{state.weather.data.conditionCode=$('weatherCondition').value;state.weather.data.conditionText=WEATHER_CONDITIONS[$('weatherCondition').value];syncWeatherJson();refresh(true)});
+syncCodexUsageControls();
+$('applyCodexUsage').onclick=()=>{try{applyCodexUsageValues()}catch(err){alert('统计数据无效：\n'+err.message)}};
+$('resetCodexUsage').onclick=()=>{state.codexUsage=makeDemoCodexUsage();syncCodexUsageControls();log('[DATA] Codex 统计已恢复示例数据');refresh(true)};
+$('applyCodexUsageJson').onclick=applyCodexUsageJSON;
+$('exportCodexUsage').onclick=()=>{syncCodexUsageJson();const blob=new Blob([JSON.stringify(codexUsagePayload(),null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='codex-usage-data.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);log('[EXPORT] 已导出 codex-usage-data.json')};
+
+document.querySelectorAll('[data-section]').forEach(b=>b.addEventListener('click',()=>setSection(b.dataset.section)));
+$('swipeUp').onclick=()=>cyclePage(-1);$('swipeDown').onclick=()=>cyclePage(1);$('userButton').onclick=cycleSection;
+$('toggleSensorConnection').onclick=()=>{state.environmentSensorOnline=!state.environmentSensorOnline;if(state.environmentSensorOnline){state.sensorHasCache=true;state.lastSensorRead=timeNow()}updateUI();log('[SENSOR] 可选室内环境传感器模拟 '+(state.environmentSensorOnline?'已连接':'已断开；保留缓存'));refresh(true)};
+$('applyWeatherDemo').onclick=()=>{try{applyWeatherValues()}catch(err){alert('天气数据无效：\n'+err.message)}};
+$('applyWeatherJson').onclick=applyWeatherJSON;
+$('toggleWeatherConnection').onclick=()=>{state.weatherOnline=!state.weatherOnline;if(state.weatherOnline){state.weatherHasCache=true;state.lastWeatherSync=timeNow();state.weather.updatedAt=new Date().toISOString();syncWeatherJson()}updateUI();log('[WEATHER] 在线天气模拟 '+(state.weatherOnline?'已连接':'已断开；保留最后一次有效数据'));refresh(true)};
+$('refreshBtn').onclick=()=>refresh();$('fullRefreshBtn').onclick=()=>refresh(true);$('resetViewBtn').onclick=()=>{state.section='work';state.page='overview';updateUI();log('[SIM] 恢复默认视图 WORK / OVERVIEW');refresh()};
+$('refreshMode').onchange=()=>{log('[DISPLAY] 刷新模式：'+$('refreshMode').selectedOptions[0].text);refresh()};$('showRegion').onchange=()=>refresh(true);$('colorMode').onchange=()=>{log('[DISPLAY] 灰阶模式：'+$('colorMode').selectedOptions[0].text);setPreviewMode(previewState.mode,true);refresh(true)};
+document.querySelectorAll('[data-preview-mode]').forEach(btn=>btn.addEventListener('click',()=>setPreviewMode(btn.dataset.previewMode)));
+$('physicalScale').oninput=()=>{previewState.physicalScale=Number($('physicalScale').value);if(previewState.mode==='physical'){updatePhysicalDimensions();$('screenTechnical').textContent='960 × 540 · '+($('colorMode').value==='gray16'?'16 灰阶':'1-bit')+' · 约 '+(DISPLAY_GEOMETRY.nominalWidthMm*previewState.physicalScale/100).toFixed(1)+' × '+(DISPLAY_GEOMETRY.nominalHeightMm*previewState.physicalScale/100).toFixed(1)+' mm · 校准 '+previewState.physicalScale+'%'}};
+
+$('exportBtn').onclick=()=>{const data=render();const temp=document.createElement('canvas');temp.width=W;temp.height=H;temp.getContext('2d').putImageData(data,0,0);temp.toBlob(blob=>{if(!blob)return;const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='nivea-ink-960x540.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);log('[EXPORT] 导出 960×540 PNG')})};$('clearLog').onclick=()=>{$('eventLog').replaceChildren();log('[SYSTEM] 日志已清空')};
+$('toggleConnection').onclick=()=>{state.computerOnline=!state.computerOnline;if(state.computerOnline){state.computerHasCache=true;state.lastComputerSync=timeNow();if(state.musicSource==='computer')syncMusicSource()}updateUI();log('[BRIDGE] '+(state.computerOnline?'电脑端模拟连接已建立':'电脑端模拟连接已断开；Codex 数据保留缓存'));refresh(true)};
+$('togglePhoneConnection').onclick=()=>{state.phoneOnline=!state.phoneOnline;if(state.phoneOnline){state.phoneHasCache=true;state.lastPhoneSync=timeNow();if(state.calendarDemo)state.calendarHasCache=true;if(state.musicSource==='phone')syncMusicSource()}updateUI();log('[PHONE] '+(state.phoneOnline?'手机数据来源已连接':'手机数据来源已断开；可用数据保留缓存'));refresh(true)};
+$('musicSource').value=state.musicSource;$('musicSource').onchange=()=>{state.musicSource=$('musicSource').value;syncMusicSource();if(state.musicSource==='phone'&&state.phoneOnline)state.musicHasCache.phone=true;log('[DATA] 当前音乐来源：'+sourceName(state.musicSource));refresh(true)};
+$('calendarDemo').onchange=()=>{state.calendarDemo=$('calendarDemo').checked;if(state.calendarDemo&&state.phoneOnline)state.calendarHasCache=true;log('[DATA] 今日安排手机日历演示：'+(state.calendarDemo?'开启':'关闭')+'（非已确认功能）');refresh(true)};
+$('animationToggle').onclick=toggleAnimation;$('framePrev').onclick=()=>stepAnimation(-1);$('frameNext').onclick=()=>stepAnimation(1);
+$('animationSpeed').oninput=()=>{state.niveaAnim.fps=Number($('animationSpeed').value);updateAnimationUI();startAnimationLoop()};
+$('spriteCols').onchange=()=>{state.niveaAnim.cols=Math.max(1,Math.min(20,Number($('spriteCols').value)||4));$('spriteCols').value=state.niveaAnim.cols;state.niveaAnim.currentFrame=0;refresh(true)};
+$('spriteRows').onchange=()=>{state.niveaAnim.rows=Math.max(1,Math.min(20,Number($('spriteRows').value)||1));$('spriteRows').value=state.niveaAnim.rows;state.niveaAnim.currentFrame=0;refresh(true)};
+$('spriteSheetFile').onchange=e=>{const file=e.target.files?.[0];if(!file)return;const url=URL.createObjectURL(file),img=new Image();img.onload=()=>{URL.revokeObjectURL(url);state.niveaAnim.spriteSheet=img;state.niveaAnim.currentFrame=0;log('[ASSET] 已载入动画精灵图：'+file.name+' · '+img.width+'×'+img.height);refresh(true)};img.onerror=()=>{URL.revokeObjectURL(url);log('[ASSET] 动画精灵图读取失败')};img.src=url};
+$('removeSpriteSheet').onclick=()=>{state.niveaAnim.spriteSheet=null;state.niveaAnim.currentFrame=0;$('spriteSheetFile').value='';log('[ASSET] 已移除动画精灵图，恢复示意动作');refresh(true)};
+$('avatarFile').onchange=e=>{const file=e.target.files?.[0];if(!file)return;const url=URL.createObjectURL(file),img=new Image();img.onload=()=>{URL.revokeObjectURL(url);state.avatar=img;log('[ASSET] 已载入 WORK 首页静态立绘：'+file.name);refresh(true)};img.onerror=()=>{URL.revokeObjectURL(url);log('[ASSET] 图片读取失败')};img.src=url};$('removeAvatar').onclick=()=>{state.avatar=null;$('avatarFile').value='';log('[ASSET] 已移除静态立绘');refresh(true)};
+const ghImport=document.createElement('input');
+ghImport.type='file';ghImport.accept='.json,application/json';
+ghImport.setAttribute('aria-label','导入 GitHub 合成样本');
+const ghLabel=document.createElement('label');
+ghLabel.textContent='GitHub 合成样本 ';ghLabel.append(ghImport);
+$('subnav').after(ghLabel);
+ghImport.onchange=async()=>{
+ try{
+  const file=ghImport.files[0];if(!file||file.size>16384)throw Error();
+  const p=JSON.parse(await file.text()), d=p.data;
+  if(p.type!=='github.repositories'||p.schemaVersion!==1||!Array.isArray(d?.repositories)||
+     d.repositories.length>8||!d.repositories.every(r=>typeof r.id==='string'))throw Error();
+  githubPreview=d;goPage('github');
+ }catch{log('[GITHUB] 样本无效')}
+};
+document.addEventListener('keydown',e=>{
+ if(/INPUT|BUTTON|SELECT|TEXTAREA/.test(e.target.tagName))return;
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();cyclePage(e.key==='ArrowLeft'?-1:1)}
+ else if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();scrollPage(e.key==='ArrowUp'?-1:1)}
+ else if(e.key==='Enter'){e.preventDefault();cycleSection()}
+});
+let touchStart=null;
+screen.addEventListener('pointerdown',e=>{if(e.isPrimary)touchStart={x:e.clientX,y:e.clientY}});
+screen.addEventListener('pointerup',e=>{
+ if(!touchStart)return;
+ const dx=e.clientX-touchStart.x,dy=e.clientY-touchStart.y;touchStart=null;
+ if(Math.abs(dx)>=32&&Math.abs(dx)>Math.abs(dy)*1.2){cyclePage(dx<0?1:-1);return}
+ if(Math.abs(dy)>=32&&Math.abs(dy)>Math.abs(dx)*1.2){scrollPage(dy<0?1:-1);return}
+ if(state.page!=='github'||Math.abs(dx)>12||Math.abs(dy)>12)return;
+ const bounds=screen.getBoundingClientRect();
+ const x=(e.clientX-bounds.left)*800/bounds.width,y=(e.clientY-bounds.top)*480/bounds.height;
+ if(githubDetail>=0&&x>660&&y<200){githubDetail=-1;refresh()}
+ else if(githubDetail<0&&y>=199&&y<407){
+  const row=githubScroll+Math.floor((y-199)/52);
+  if(row<(githubPreview?.repositories.length??0)){githubDetail=row;refresh()}
+ }
+});
+screen.addEventListener('pointercancel',()=>{touchStart=null});
+function tickClock(){$('headerClock').textContent=timeNow();}
+updateUI();updateAnimationUI();syncWeatherControls();setPreviewMode('eink',true);tickClock();setInterval(tickClock,1000);setInterval(()=>{if(state.page==='today'||state.page==='overview')refresh()},60000);
+startAnimationLoop();log('[SYSTEM] Nivea Ink Simulator V0.15 · M6.1 启动');log('[NAV] 默认进入 WORK / 工作首页');log('[NAV] GT911 左右切页、上下滚动；IO21 用户按键循环切换一级区域');log('[DATA] Codex=电脑；音乐=电脑/手机；温湿度=外接环境传感器（模拟）');$('simulateDelay').checked=false;refresh(true);$('simulateDelay').checked=true;
+</script>
+</body>
+</html>

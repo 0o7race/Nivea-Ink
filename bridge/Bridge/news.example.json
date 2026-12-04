@@ -1,0 +1,13 @@
+{
+  "refreshMinutes": 45,
+  "maxItems": 20,
+  "balancePublishers": true,
+  "feeds": [
+    {"id":"bbc-world","name":"BBC World","url":"https://feeds.bbci.co.uk/news/world/rss.xml","language":"en","category":"World","publisher":"bbc"},
+    {"id":"bbc-zh","name":"BBC 中文","url":"https://feeds.bbci.co.uk/zhongwen/simp/rss.xml","language":"zh-CN","category":"World","publisher":"bbc"},
+    {"id":"bbc-tech","name":"BBC Technology","url":"https://feeds.bbci.co.uk/news/technology/rss.xml","language":"en","category":"Technology","publisher":"bbc"},
+    {"id":"guardian-world","name":"The Guardian World","url":"https://www.theguardian.com/world/rss","language":"en","category":"World","publisher":"guardian"},
+    {"id":"ap-top","name":"Associated Press","url":"https://flipboard.com/@associatedpress/top-stories-u7govdf1z.rss","language":"en","category":"World","publisher":"ap"},
+    {"id":"nature","name":"Nature","url":"https://www.nature.com/nature.rss","language":"en","category":"Science","publisher":"nature"}
+  ]
+}

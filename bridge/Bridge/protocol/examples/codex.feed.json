@@ -1,0 +1,39 @@
+{
+  "type": "codex.feed",
+  "schemaVersion": 1,
+  "source": "computer",
+  "updatedAt": "2026-11-28T15:00:00+08:00",
+  "data": {
+    "currentTask": "Nivea Ink 数据协议",
+    "messages": [
+      {
+        "id": "demo-0",
+        "occurredAt": "2026-11-28T14:59:00+08:00",
+        "kind": "progress",
+        "summary": "正在校验统一数据结构。",
+        "taskTitle": "Nivea Ink 数据协议"
+      },
+      {
+        "id": "demo-1",
+        "occurredAt": "2026-11-28T14:55:00+08:00",
+        "kind": "completed",
+        "summary": "已整理天气字段。",
+        "taskTitle": "Nivea Ink 数据协议"
+      },
+      {
+        "id": "demo-2",
+        "occurredAt": "2026-11-28T14:50:00+08:00",
+        "kind": "error",
+        "summary": "示例数据缺少时间戳。",
+        "taskTitle": "Nivea Ink 数据协议"
+      },
+      {
+        "id": "demo-3",
+        "occurredAt": "2026-11-28T14:45:00+08:00",
+        "kind": "message",
+        "summary": "开始生成协议。",
+        "taskTitle": "Nivea Ink 数据协议"
+      }
+    ]
+  }
+}

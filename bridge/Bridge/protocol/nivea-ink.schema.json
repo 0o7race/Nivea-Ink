@@ -1,0 +1,1201 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Nivea Ink Data Protocol V1.0",
+  "description": "One complete module snapshot per JSON object. See README for semantic and receiver rules.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/codexQuota"
+    },
+    {
+      "$ref": "#/$defs/codexUsage"
+    },
+    {
+      "$ref": "#/$defs/codexFeed"
+    },
+    {
+      "$ref": "#/$defs/musicCurrent"
+    },
+    {
+      "$ref": "#/$defs/weatherCurrent"
+    },
+    {
+      "$ref": "#/$defs/calendarToday"
+    },
+    {
+      "$ref": "#/$defs/environmentIndoor"
+    },
+    {
+      "$ref": "#/$defs/deviceStatus"
+    },
+    {
+      "$ref": "#/$defs/githubRepositories"
+    }
+  ],
+  "$defs": {
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:[0-5]\\d(?:\\.\\d{1,3})?(?:Z|[+-]\\d{2}:\\d{2})$"
+    },
+    "date": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "tokens": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "percent": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "timezone": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "\\S"
+    },
+    "quotaWindow": {
+      "type": "object",
+      "properties": {
+        "remainingPercent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/percent"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resetAt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "remainingPercent",
+        "resetAt"
+      ],
+      "additionalProperties": false
+    },
+    "codexQuota": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "codex.quota"
+        },
+        "schemaVersion": {
+          "const": 1
+        },
+        "source": {
+          "enum": [
+            "computer"
+          ]
+        },
+        "updatedAt": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "fiveHour": {
+              "$ref": "#/$defs/quotaWindow"
+            },
+            "weekly": {
+              "$ref": "#/$defs/quotaWindow"
+            }
+          },
+          "required": [
+            "fiveHour",
+            "weekly"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "type",
+        "schemaVersion",
+        "source",
+        "updatedAt",
+        "data"
+      ],
+      "additionalProperties": false
+    },
+    "codexUsage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "codex.usage"
+        },
+        "schemaVersion": {
+          "const": 1
+        },
+        "source": {
+          "enum": [
+            "computer"
+          ]
+        },
+        "updatedAt": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "unit": {
+              "const": "tokens"
+            },
+            "yesterday": {
+              "$ref": "#/$defs/tokens"
+            },
+            "today": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/tokens"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "last7Days": {
+              "$ref": "#/$defs/tokens"
+            },
+            "accountTotal": {
+              "$ref": "#/$defs/tokens"
+            },
+            "dailyLast7Days": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "date": {
+                    "$ref": "#/$defs/date"
+                  },
+                  "tokens": {
+                    "$ref": "#/$defs/tokens"
+                  }
+                },
+                "required": [
+                  "date",
+                  "tokens"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 7,
+              "maxItems": 7
+            },
+            "timezone": {
+              "$ref": "#/$defs/timezone"
+            }
+          },
+          "required": [
+            "unit",
+            "yesterday",
+            "today",
+            "last7Days",
+            "accountTotal",
+            "dailyLast7Days",
+            "timezone"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "type",
+        "schemaVersion",
+        "source",
+        "updatedAt",
+        "data"
+      ],
+      "additionalProperties": false
+    },
+    "feedItem": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "\\S"
+        },
+        "occurredAt": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "kind": {
+          "enum": [
+            "message",
+            "progress",
+            "completed",
+            "error"
+          ]
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "\\S"
+        },
+        "taskTitle": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "\\S"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "occurredAt",
+        "kind",
+        "summary",
+        "taskTitle"
+      ],
+      "additionalProperties": false
+    },
+    "codexFeed": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "codex.feed"
+        },
+        "schemaVersion": {
+          "const": 1
+        },
+        "source": {
+          "enum": [
+            "computer"
+          ]
+        },
+        "updatedAt": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "currentTask": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "\\S"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "messages": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/feedItem"
+              },
+              "minItems": 0,
+              "maxItems": 32
+            }
+          },
+          "required": [
+            "currentTask",
+            "messages"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "type",
+        "schemaVersion",
+        "source",
+        "updatedAt",
+        "data"
+      ],
+      "additionalProperties": false
+    },
+    "musicTrack": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "\\S"
+        },
+        "artist": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "\\S"
+        },
+        "album": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "pattern": "\\S"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "durationMs": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "positionMs": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 86400000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "title",
+        "artist",
+        "durationMs",
+        "positionMs"
+      ],
+      "additionalProperties": false
+    },
+    "musicCurrent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "music.current"
+        },
+        "schemaVersion": {
+          "const": 1
+        },
+        "source": {
+          "enum": [
+            "computer",
+            "phone"
+          ]
+        },
+        "updatedAt": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "data": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "playbackState": {
+                  "enum": [
+                    "playing",
+                    "paused"
+                  ]
+                },
+                "track": {
+                  "$ref": "#/$defs/musicTrack"
+                }
+              },
+              "required": [
+                "playbackState",
+                "track"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "playbackState": {
+                  "const": "stopped"
+                },
+                "track": {
+                  "type": "null"
+                }
+              },
+              "required": [
+                "playbackState",
+                "track"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "provider": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "\\S"
+        }
+      },
+      "required": [
+        "type",
+        "schemaVersion",
+        "source",
+        "updatedAt",
+        "data",
+        "provider"
+      ],
+      "additionalProperties": false
+    },
+    "forecastDay": {
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string",
+          "format": "date"
+        },
+        "conditionCode": {
+          "enum": [
+            "clear",
+            "partly_cloudy",
+            "cloudy",
+            "rain",
+            "showers",
+            "snow",
+            "fog",
+            "thunderstorm",
+            "unknown"
+          ]
+        },
+        "conditionText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "\\S"
+        },
+        "highC": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": -100,
+              "maximum": 70
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lowC": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": -100,
+              "maximum": 70
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "precipitationProbability": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/percent"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "date",
+        "conditionCode",
+        "conditionText",
+        "highC",
+        "lowC",
+        "precipitationProbability"
+      ],
+      "additionalProperties": false
+    },
+    "weatherCurrent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "weather.current"
+        },
+        "schemaVersion": {
+          "const": 1
+        },
+        "source": {
+          "enum": [
+            "internet"
+          ]
+        },
+        "updatedAt": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "temperatureC": {
+              "type": "number",
+              "minimum": -100,
+              "maximum": 70
+            },
+            "relativeHumidity": {
+              "$ref": "#/$defs/percent"
+            },
+            "conditionCode": {
+              "enum": [
+                "clear",
+                "partly_cloudy",
+                "cloudy",
+                "rain",
+                "showers",
+                "snow",
+                "fog",
+                "thunderstorm",
+                "unknown"
+              ]
+            },
+            "conditionText": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "\\S"
+            },
+            "apparentTemperatureC": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": -100,
+                  "maximum": 70
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "windSpeedKph": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 500
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "precipitationProbability": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/percent"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "todayHighC": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": -100,
+                  "maximum": 70
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "todayLowC": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": -100,
+                  "maximum": 70
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "temperatureC",
+            "relativeHumidity",
+            "conditionCode",
+            "conditionText"
+          ],
+          "additionalProperties": false
+        },
+        "provider": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "\\S"
+        },
+        "location": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "\\S"
+            },
+            "latitude": {
+              "type": "number",
+              "minimum": -90,
+              "maximum": 90
+            },
+            "longitude": {
+              "type": "number",
+              "minimum": -180,
+              "maximum": 180
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        "forecast": {
+          "type": "object",
+          "properties": {
+            "localDate": {
+              "type": "string",
+              "format": "date"
+            },
+            "timezone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "days": {
+              "type": "array",
+              "minItems": 5,
+              "maxItems": 5,
+              "items": {
+                "$ref": "#/$defs/forecastDay"
+              }
+            }
+          },
+          "required": [
+            "localDate",
+            "timezone",
+            "days"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "type",
+        "schemaVersion",
+        "source",
+        "updatedAt",
+        "data",
+        "provider",
+        "location"
+      ],
+      "additionalProperties": false
+    },
+    "calendarEvent": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "\\S"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "pattern": "\\S"
+            },
+            "allDay": {
+              "const": false
+            },
+            "startAt": {
+              "$ref": "#/$defs/timestamp"
+            },
+            "endAt": {
+              "$ref": "#/$defs/timestamp"
+            }
+          },
+          "required": [
+            "id",
+            "title",
+            "allDay",
+            "startAt",
+            "endAt"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "\\S"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "pattern": "\\S"
+            },
+            "allDay": {
+              "const": true
+            },
+            "startDate": {
+              "$ref": "#/$defs/date"
+            },
+            "endDate": {
+              "$ref": "#/$defs/date"
+            }
+          },
+          "required": [
+            "id",
+            "title",
+            "allDay",
+            "startDate",
+            "endDate"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "calendarToday": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "calendar.today"
+        },
+        "schemaVersion": {
+          "const": 1
+        },
+        "source": {
+          "enum": [
+            "phone",
+            "computer"
+          ]
+        },
+        "updatedAt": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "date": {
+              "$ref": "#/$defs/date"
+            },
+            "timezone": {
+              "$ref": "#/$defs/timezone"
+            },
+            "events": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/calendarEvent"
+              },
+              "minItems": 0,
+              "maxItems": 64
+            }
+          },
+          "required": [
+            "date",
+            "timezone",
+            "events"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "type",
+        "schemaVersion",
+        "source",
+        "updatedAt",
+        "data"
+      ],
+      "additionalProperties": false
+    },
+    "environmentIndoor": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "environment.indoor"
+        },
+        "schemaVersion": {
+          "const": 1
+        },
+        "source": {
+          "enum": [
+            "device"
+          ]
+        },
+        "updatedAt": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "temperatureC": {
+              "type": "number",
+              "minimum": -40,
+              "maximum": 85
+            },
+            "relativeHumidity": {
+              "$ref": "#/$defs/percent"
+            }
+          },
+          "required": [
+            "temperatureC",
+            "relativeHumidity"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "type",
+        "schemaVersion",
+        "source",
+        "updatedAt",
+        "data"
+      ],
+      "additionalProperties": false
+    },
+    "deviceStatus": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "device.status"
+        },
+        "schemaVersion": {
+          "const": 1
+        },
+        "source": {
+          "enum": [
+            "device"
+          ]
+        },
+        "updatedAt": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "batteryPercent": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/percent"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "charging": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "firmwareVersion": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "\\S"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "storageFreeBytes": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "storageTotalBytes": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "batteryPercent",
+            "charging",
+            "firmwareVersion",
+            "storageFreeBytes",
+            "storageTotalBytes"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "type",
+        "schemaVersion",
+        "source",
+        "updatedAt",
+        "data"
+      ],
+      "additionalProperties": false
+    },
+    "githubRepo": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "language": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 24
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stars": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "forks": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "activityAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "commit": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 72
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "release": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 48
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "description",
+        "language",
+        "stars",
+        "forks",
+        "activityAt",
+        "commit",
+        "release"
+      ],
+      "additionalProperties": false
+    },
+    "githubRepositories": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "github.repositories"
+        },
+        "schemaVersion": {
+          "const": 1
+        },
+        "source": {
+          "const": "computer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "enum": [
+                "ready",
+                "unconfigured",
+                "auth_failed",
+                "rate_limited",
+                "unavailable"
+              ]
+            },
+            "account": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 39
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "owned": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "stars": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "forks": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "repositories": {
+              "type": "array",
+              "minItems": 0,
+              "maxItems": 8,
+              "items": {
+                "$ref": "#/$defs/githubRepo"
+              }
+            },
+            "partial": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "state",
+            "account",
+            "owned",
+            "stars",
+            "forks",
+            "repositories",
+            "partial"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "type",
+        "schemaVersion",
+        "source",
+        "updatedAt",
+        "data"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

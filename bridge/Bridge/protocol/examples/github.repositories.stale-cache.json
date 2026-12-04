@@ -1,0 +1,26 @@
+{
+  "type": "github.repositories",
+  "schemaVersion": 1,
+  "source": "computer",
+  "updatedAt": "2026-11-28T07:00:00.000+00:00",
+  "data": {
+    "state": "ready",
+    "account": "example-owner",
+    "owned": 1,
+    "stars": 24,
+    "forks": 3,
+    "repositories": [
+      {
+        "id": "nivea-example-project",
+        "description": "多语言项目 — Hello 世界 · 幾億光年 · Cœur et déjà vu.",
+        "language": "C++",
+        "stars": 24,
+        "forks": 3,
+        "activityAt": "2026-11-28T06:33:00Z",
+        "commit": "修复示例 / Build 祭り · Noël",
+        "release": "v1.0"
+      }
+    ],
+    "partial": false
+  }
+}
