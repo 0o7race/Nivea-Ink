@@ -27,7 +27,7 @@ RtcReading rtc;
 } // namespace
 size_t heap_caps_get_minimum_free_size(unsigned) { return 40960; }
 size_t heap_caps_get_largest_free_block(unsigned) { return 32768; }
-namespace BridgeClient { void loadDisplayFaults(ProductData &) {} void recordDisplayFault(ProductData &ui) { ++ui.displayFaults; } void sampleDiagnostics(ProductData &) {} void begin(ProductData &) {} void poll(ProductData &,uint32_t) {} }
+namespace BridgeClient { void loadDisplayFaults(ProductData &) {} void recordDisplayFault(ProductData &ui) { ++ui.displayFaults; } void sampleDiagnostics(ProductData &) {} void begin(ProductData &) {} void poll(ProductData &,uint32_t) {} void pollCalendar(ProductData &, const Navigation &, uint32_t) {} }
 TestSerial Serial;
 uint32_t millis() { return ticks; }
 void delay(unsigned n) { ticks += n; }
@@ -484,20 +484,20 @@ void calendarPage(const char *folder) {
     assert(interact(n, {GestureKind::Left, 300, 200}, d) && n.page == Page::Calendar);
     draw();
     assert(selected(2024, 2, 29) && n.calendar.month.month == 2);
-    const int todayX = Layout::Margin + 3 * 128;
+    const int todayX = Layout::Margin + 3 * 80;
     const int todayY = 215 + 4 * 39;
     assert(c.sample(todayX + 3, todayY + 3) == 0);    // today outline
     assert(c.sample(todayX + 40, todayY + 4) == 0);  // selection fill
     assert(!tap(800, 150));
-    assert(tap(Layout::Margin + 128 + 60, 215 + 3 * 39 + 14)); // February 20
+    assert(tap(Layout::Margin + 80 + 60, 215 + 3 * 39 + 14)); // February 20
     draw();
     assert(selected(2024, 2, 20) && d.rtc.day == 29);
     assert(c.sample(todayX + 3, todayY + 3) == 0);
     assert(c.sample(todayX + 40, todayY + 4) == 15);
-    assert(c.sample(Layout::Margin + 128 + 40, 215 + 3 * 39 + 4) == 0);
+    assert(c.sample(Layout::Margin + 80 + 40, 215 + 3 * 39 + 4) == 0);
     preview("calendar-leap-selected.pgm");
 
-    assert(tap(630, 150) && n.calendar.month.month == 3 && selected(2024, 2, 20));
+    assert(tap(630, 150) && n.calendar.month.month == 3 && selected(2024, 3, 20));
     assert(tap(todayX + 60, 225)); // February is still on the physical panel.
     assert(n.calendar.month.month == 2 && selected(2024, 2, 1));
     draw();
@@ -505,12 +505,13 @@ void calendarPage(const char *folder) {
     assert(n.calendar.month.month == 1 && selected(2024, 1, 29));
     assert(tap(800, 150) && selected(2024, 2, 29));
     assert(interact(n, {GestureKind::Right, 500, 200}, d) && n.page == Page::Today);
-    assert(!n.calendar.month.year);
+    assert(selected(2024, 2, 29));
     draw();
     assert(mem == initialToday);  // Browsing can't change the TODAY date or weekday.
     assert(interact(n, {GestureKind::Left, 300, 200}, d) && n.page == Page::Calendar);
     d.rtc.month = 1;
     d.rtc.day = 1;
+    assert(tap(800, 150));
     draw();
     assert(selected(2024, 1, 1));
     for (int month = 1; month <= 12; ++month) {
@@ -519,7 +520,7 @@ void calendarPage(const char *folder) {
         assert(buildMonthGrid(n.calendar.month, expected));
         assert(weekday(expected.cells[0].date) == Weekday::Monday);
         draw();
-        assert(tap(630, 150) && selected(2024, 1, 1));
+        assert(tap(630, 150) && n.calendar.selected.day == 1);
     }
     assert(n.calendar.month.year == 2025 && n.calendar.month.month == 1);
     assert(tap(520, 150));
@@ -530,6 +531,7 @@ void calendarPage(const char *folder) {
     d.rtc.month = 12;
     d.rtc.day = 3;
     n.open(Page::Calendar);
+    n.calendar = {};
     draw();
     preview("calendar-open.pgm");
     d.rtc.day = 4;
@@ -537,6 +539,7 @@ void calendarPage(const char *folder) {
     assert(selected(2026, 12, 3) && d.rtc.day == 4);  // midnight moves today only
 
     n.open(Page::Calendar);
+    n.calendar = {};
     d.rtc.valid = false;
     draw();
     preview("calendar-rtc-unavailable.pgm");
@@ -544,6 +547,7 @@ void calendarPage(const char *folder) {
     assert(!n.calendar.selected.year && !tap(800, 150));
     assert(tap(520, 150) && n.calendar.month.year == 1999 && n.calendar.month.month == 12);
     n.open(Page::Calendar);
+    n.calendar = {};
     d.rtc.valid = true;
     d.rtc.month = 2;
     d.rtc.day = 30;

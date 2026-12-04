@@ -100,6 +100,9 @@ struct ProductData {
     int forecastCount = 0;
     const AgendaItem *events = nullptr;
     int eventCount = 0;
+    const CalendarEvents::Cache *calendarEvents = nullptr;
+    bool calendarEventsConfigured = false;
+    uint32_t calendarNow = 0;
     const ArtResources *art = nullptr;
     unsigned frameIndex = 0;
     RtcReading rtc;

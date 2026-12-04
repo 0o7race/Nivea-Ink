@@ -7,6 +7,7 @@
 #include "bridge_poll.h"
 #include "bridge_delivery.h"
 #include "cache_record.h"
+#include "calendar_range.h"
 #include "sync_view.h"
 #include "sync_refresh.h"
 #include <Arduino.h>
@@ -19,6 +20,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <new>
 #include <strings.h>
 
 namespace BridgeClient {
@@ -44,6 +46,12 @@ struct Reply {
     int http;
 };
 QueueHandle_t queue = nullptr, calendarMailbox = nullptr;
+struct CalendarRangeReply {
+    CalendarEvents::Request key;
+    Reply wire;
+};
+QueueHandle_t calendarRequest = nullptr, calendarRangeReply = nullptr;
+CalendarEvents::Cache *rangeCache = nullptr;
 std::atomic<unsigned> queuePeak{0};
 std::atomic<uint32_t> applied{0}; // Single consumer acknowledges after projection.
 
@@ -276,11 +284,32 @@ int fetch(const char *path, Reply &reply, int maxBody = 65536, bool allowNoData 
                           "GET /api/v1/%s HTTP/1.0\r\nHost: %s:%u\r\nAuthorization: Bearer "
                           "%s\r\nX-Nivea-Weather: forecast-v1\r\nConnection: close\r\n\r\n",
                           path, cfg.host, cfg.port, cfg.token);
+    if (length < 0 || size_t(length) >= sizeof header)
+        return -2;
     if (socket.write((uint8_t *)header, length) != size_t(length))
         return -1;
     memset(header, 0, sizeof header);
     return readResponse(
         socket, reply, []() { return millis(); }, [](unsigned n) { delay(n); }, buffer, maxBody, allowNoData);
+}
+void pollRange(CalendarEvents::Request &last, uint32_t &lastPoll, bool reconnecting) {
+    CalendarEvents::Request key;
+    if (!calendarRequest || xQueuePeek(calendarRequest, &key, 0) != pdTRUE || key.offset < 0) {
+        last = {};
+        return;
+    }
+    if (!reconnecting && key == last && millis() - lastPoll < 60000)
+        return;
+    char path[100];
+    snprintf(path, sizeof path, "calendar/range?first=%ld&day=%ld&offset=%ld",
+             long(key.first), long(key.day), long(key.offset));
+    CalendarRangeReply r{key, {}};
+    r.wire.http = fetch(path, r.wire, CalendarEvents::MaxBody, true);
+    if (xQueueSend(calendarRangeReply, &r, 0) == pdTRUE) {
+        last = key;
+        lastPoll = millis();
+    } else
+        free(r.wire.body);
 }
 void worker(void *) {
     WiFi.persistent(false);
@@ -288,6 +317,8 @@ void worker(void *) {
     WiFi.setAutoReconnect(false);
     uint32_t retry = 1000, issued = 0, lastCalendarPoll = 0, lastNewsPoll = 0;
     bool calendarPolled = false, newsPolled = false;
+    CalendarEvents::Request rangePolled;
+    uint32_t lastRangePoll = 0;
     for (;;) {
         if (WiFi.status() != WL_CONNECTED) {
             link = Joining;
@@ -310,6 +341,7 @@ void worker(void *) {
             result = -2;
         free(probe.body);
         if (result == 200) {
+            pollRange(rangePolled, lastRangePoll, reconnecting);
             auto request = [&](Slot slot, const char *path, int limit) {
                 Reply msg{slot, nullptr, 0, false};
                 msg.id = ++issued;
@@ -372,8 +404,12 @@ void worker(void *) {
         uint32_t wait = failed ? retry : 15000;
         if (failed)
             retry = std::min(60000u, retry * 2);
-        for (uint32_t slept = 0; slept < wait && WiFi.status() == WL_CONNECTED; slept += 250)
+        const auto waitStarted = millis();
+        while (millis() - waitStarted < wait && WiFi.status() == WL_CONNECTED) {
+            if (!failed && calendarRequest)
+                pollRange(rangePolled, lastRangePoll, false);
             delay(250);
+        }
     }
 }
 void invalidate(ProductData &ui) {
@@ -455,11 +491,69 @@ void begin(ProductData &ui) {
         if (entry.packet) ++ui.restored;
     invalidate(ui);
     queue = xQueueCreate(3, sizeof(Reply));
-    if (!strcmp(cfg.calendar, "computer"))
+    if (!strcmp(cfg.calendar, "computer")) {
+        ui.calendarEventsConfigured = true;
         calendarMailbox = xQueueCreate(1, sizeof(CalendarSnapshot));
+        auto *memory = heap_caps_malloc(sizeof(CalendarEvents::Cache), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (memory) {
+            calendarRangeReply = xQueueCreate(1, sizeof(CalendarRangeReply));
+            if (calendarRangeReply)
+                calendarRequest = xQueueCreate(1, sizeof(CalendarEvents::Request));
+            if (calendarRequest) {
+                rangeCache = new (memory) CalendarEvents::Cache{};
+                ui.calendarEvents = rangeCache;
+            } else {
+                if (calendarRangeReply) {
+                    vQueueDelete(calendarRangeReply);
+                    calendarRangeReply = nullptr;
+                }
+                free(memory);
+            }
+        }
+    }
     link = Joining;
     if (!queue || xTaskCreate(worker, "bridge", 8192, nullptr, 1, nullptr) != pdPASS)
         link = Failure;
+}
+void pollCalendar(ProductData &ui, const Navigation &nav, uint32_t now) {
+    if (!calendarRequest)
+        return;
+    static CalendarEvents::Request requested;
+    static auto lastStatus = CalendarEvents::Status::Loading;
+    static uint32_t lastExpiry = 0;
+    const auto key = nav.page == Page::Calendar ?
+        CalendarPage::request(nav.calendar, ui.rtc) : CalendarEvents::Request{};
+    ui.calendarNow = now;
+    if (now - lastExpiry >= 1000) {
+        rangeCache->expire(now);
+        lastExpiry = now;
+    }
+    if (!(key == requested)) {
+        requested = key;
+        xQueueOverwrite(calendarRequest, &key);
+    }
+    CalendarRangeReply reply{};
+    if (xQueueReceive(calendarRangeReply, &reply, 0) == pdTRUE) {
+        if (key == reply.key) {
+            CalendarEvents::Result result{};
+            if (reply.wire.http == 200 && CalendarEvents::readRange(reply.wire.body, reply.wire.size, key, result))
+                rangeCache->apply(result, now);
+            else
+                rangeCache->fault(key);
+            ui.changed(Page::Calendar);
+        }
+        free(reply.wire.body);
+    }
+    if (key.offset < 0)
+        return;
+    const auto currentLink = link.load();
+    if (currentLink == Joining || currentLink == Offline || currentLink == Failure || currentLink == Denied) {
+        rangeCache->fault(key);
+    }
+    const auto status = rangeCache->view(key, now).status;
+    if (lastStatus != status)
+        ui.changed(Page::Calendar);
+    lastStatus = status;
 }
 void poll(ProductData &ui, uint32_t now) {
     provisioning();

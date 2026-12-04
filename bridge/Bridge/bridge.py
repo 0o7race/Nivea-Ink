@@ -14,6 +14,7 @@ import argparse, datetime as dt, hashlib, hmac, json, math, os, pathlib, queue, 
 import getpass, warnings
 import github_source
 import news_source
+import calendar_range
 import usage_evidence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from zoneinfo import ZoneInfo
@@ -423,6 +424,7 @@ class Store:
         self.scope = None
         self.usage_validated_at = None
         self.calendar_next = None
+        self.calendar_range = ("unconfigured", calendar_range.NO_SCOPE, None, ())
         self.news = news_source.envelope()
 
     def put(self, p, *, usage_scope=None, wham_confirmed=False):
@@ -611,6 +613,20 @@ def handler(store,key):
             if self.path=='/api/v1/health':
                 self.module_status='live'
                 return self.send_json(200,{'version':VERSION,'mode':store.mode})
+            if self.path.partition('?')[0] == '/api/v1/calendar/range':
+                try:
+                    request = calendar_range.read_query(self.path.partition('?')[2])
+                    with store.lock:
+                        snapshot = store.calendar_range
+                    view = calendar_range.project(snapshot, now(), *request)
+                    body = json.dumps(view, ensure_ascii=False, separators=(',', ':')).encode()
+                except (ValueError, OverflowError):
+                    return self.send_json(400, {'error': 'invalid_calendar_range'})
+                if len(body) > calendar_range.MAX_BODY:
+                    return self.send_json(503, {'error': 'calendar_range_too_large'})
+                self.module_status = {'ready': 'live', 'empty': 'live', 'cached': 'cached'}.get(
+                    view['state'], 'no_data')
+                return self.respond(200, body, 'application/json; charset=utf-8')
             if self.path == '/api/v1/codex/usage-today':
                 with store.lock:
                     local = device_usage_today(store.diagnostic, now()) if store.mode == 'live' else None

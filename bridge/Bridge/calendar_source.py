@@ -3,12 +3,12 @@ import datetime as dt
 from hashlib import sha256
 import json
 from pathlib import Path
-from zoneinfo import ZoneInfo
+from uuid import uuid4
 
 from icalendar import Calendar
+from calendar_range import NO_SCOPE, ZONE
 
 KIND = "calendar.today"
-ZONE = ZoneInfo("Asia/Shanghai")  # W2/W3 TODAY renders timed events in UTC+8.
 UTC = dt.timezone.utc
 POLL_SECONDS = 20
 HEARTBEAT = dt.timedelta(minutes=5)
@@ -89,6 +89,15 @@ class Collector:
         self.config, self.store = config, store
         self.path = self.signature = None
         self.events = []
+        self.range_scope = NO_SCOPE
+
+    def range_failure(self, state, use_cache=False):
+        with self.store.lock:
+            _, old_scope, at, events = self.store.calendar_range
+            if use_cache and old_scope == self.range_scope and at:
+                self.store.calendar_range = ("cached", old_scope, at, events)
+            else:
+                self.store.calendar_range = (state, self.range_scope, None, ())
 
     def source(self):
         try:
@@ -109,27 +118,34 @@ class Collector:
     def reset(self, path):
         self.path, self.signature = path, None
         self.events = []
+        self.range_scope = uuid4().hex if path is not None else NO_SCOPE
         with self.store.lock:
             self.store.data.pop(KIND, None)
             self.store.calendar_next = None
+            self.store.calendar_range = ("error", self.range_scope, None, ())
 
     def poll(self, clock):
         try:
             path = self.source()
         except (OSError, ValueError):
             self.store.error(KIND, "Calendar configuration unreadable")
+            self.range_failure("error")
             return
         if path != self.path:
             self.reset(path)
         if path is None:
             self.store.error(KIND, "Calendar not configured")
+            self.range_failure("unconfigured")
             return
         try:
             info = path.stat()
             signature = (info.st_mtime_ns, info.st_size, info.st_ino)
             changed = signature != self.signature
             if changed:
-                self.events = read_events(path)
+                events = read_events(path)
+                if events != self.events:
+                    self.range_scope = uuid4().hex
+                self.events = events
                 self.signature = signature
             data, upcoming = project(self.events, clock)
             with self.store.lock:
@@ -139,8 +155,10 @@ class Collector:
                                         updatedAt=clock.isoformat(timespec="milliseconds"), data=data))
                 self.store.calendar_next = upcoming
                 self.store.error(KIND)
+                self.store.calendar_range = ("ready", self.range_scope, clock, self.events)
         except (OSError, ValueError, TypeError, KeyError, OverflowError):
             self.store.error(KIND, "Calendar file unreadable or invalid")
+            self.range_failure("error", use_cache=True)
 
 
 def run(store, stop, config, clock):

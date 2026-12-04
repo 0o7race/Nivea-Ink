@@ -47,7 +47,6 @@ struct Navigation {
         detail = -1;
         detailIdSize = 0;
         presentedList = false;
-        calendar = CalendarPage::State{};
     }
     void advanceSection();
     bool adjacent(int delta);

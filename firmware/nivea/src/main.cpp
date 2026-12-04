@@ -122,6 +122,7 @@ void loop() {
     if (Input::poll(event))
         input(event, now);
     BridgeClient::poll(state, now);
+    BridgeClient::pollCalendar(state, navigation, now);
     present(now);
     delay(1);
 }

@@ -621,7 +621,14 @@ void drawPage(Canvas &c, const Navigation &n, const ProductData &d) {
     case Page::Feed: feed(c, n, d); break;
     case Page::Music: music(c, d.music); break;
     case Page::GitHub: githubPage(c, n, d); break;
-    case Page::Calendar: CalendarPage::draw(c, n.calendar, d.rtc); break;
+    case Page::Calendar: {
+        const auto key = CalendarPage::request(n.calendar, d.rtc);
+        const auto view = d.calendarEvents ? d.calendarEvents->view(key, d.calendarNow) :
+            CalendarEvents::View{d.calendarEventsConfigured ? CalendarEvents::Status::Error :
+                                 CalendarEvents::Status::Unconfigured, nullptr, nullptr};
+        CalendarPage::draw(c, n.calendar, d.rtc, view);
+        break;
+    }
     case Page::News: newsPage(c, n, d.news); break;
     default:
         if (route.section == Section::Life)
@@ -680,13 +687,20 @@ bool interact(Navigation &n, Gesture g, const ProductData &d) {
         return n.adjacent(1);
     if (g.kind == GestureKind::Right)
         return n.adjacent(-1);
+    if (n.page == Page::Calendar) {
+        const auto key = CalendarPage::request(n.calendar, d.rtc);
+        const auto *list = d.calendarEvents ? d.calendarEvents->view(key, d.calendarNow).list : nullptr;
+        if (g.kind == GestureKind::Tap)
+            return CalendarPage::tap(n.calendar, g.x, g.y, d.rtc, list);
+        if (g.kind == GestureKind::Up || g.kind == GestureKind::Down)
+            return CalendarPage::moveEvents(n.calendar, g.kind == GestureKind::Up ? 1 : -1, list);
+        return false;
+    }
     if (g.kind == GestureKind::Up || g.kind == GestureKind::Down)
         return n.moveScroll((g.kind == GestureKind::Up ? 1 : -1) * (n.page == Page::News ? NewsRows : 1),
                             scrollLimit(n, d));
     if (g.kind != GestureKind::Tap)
         return false;
-    if (n.page == Page::Calendar)
-        return CalendarPage::tap(n.calendar, g.x, g.y, d.rtc);
     if (n.page == Page::Maintenance) {
         if (n.detail == 0 && back.contains(g.x, g.y)) {
             n.detail = -1;
