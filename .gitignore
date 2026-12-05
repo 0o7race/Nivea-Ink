@@ -1,0 +1,46 @@
+# Local build and host-test output
+.pio/
+build/
+build-*/
+baseline-host/
+candidate-host/
+calendar-host/
+calendar-host-final/
+focus-01b-*/
+gregorian/
+usage/
+/fixtures/
+/unpack-bridge/
+/unpack-bridge-final/
+*.o
+*.obj
+*.elf
+*.map
+*.exe
+*.log
+__pycache__/
+.venv/
+*.pyc
+
+# Release products and readbacks are archived outside Git
+/outputs/
+/H716-Backups/
+*.bin
+*.zip
+
+# Local credentials and production configuration
+.env
+.env.*
+!.env.example
+*.dpapi
+*.pem
+*.pfx
+*.key
+auth.json
+settings.json
+github.json
+news.json
+news-cache.json
+calendar.json
+weather.json
+location-cache.json
