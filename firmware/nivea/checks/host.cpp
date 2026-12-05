@@ -19,6 +19,7 @@ namespace {
 uint8_t *frame = nullptr;
 uint32_t ticks = 0;
 unsigned draws = 0, samples = 0, allocations = 0;
+unsigned focusWrites = 0;
 bool hasPsram = true, failAlloc = false;
 std::string panel;
 bool pending = false;
@@ -28,6 +29,10 @@ RtcReading rtc;
 size_t heap_caps_get_minimum_free_size(unsigned) { return 40960; }
 size_t heap_caps_get_largest_free_block(unsigned) { return 32768; }
 namespace BridgeClient { void loadDisplayFaults(ProductData &) {} void recordDisplayFault(ProductData &ui) { ++ui.displayFaults; } void sampleDiagnostics(ProductData &) {} void begin(ProductData &) {} void poll(ProductData &,uint32_t) {} void pollCalendar(ProductData &, const Navigation &, uint32_t) {} }
+namespace Focus {
+Read load(Record &) { return Read::Missing; }
+bool save(const Record &) { ++focusWrites; return true; }
+}
 TestSerial Serial;
 uint32_t millis() { return ticks; }
 void delay(unsigned n) { ticks += n; }
@@ -615,7 +620,92 @@ void newsPage(const char *folder, const char *sample) {
     }
     std::puts("PASS NEWS navigation and four-item pagination");
 }
-void application() {
+void focusApplication(const char *folder) {
+    auto swipe = [] {
+        send(InputKind::TouchSample, 1, 400, 200);
+        send(InputKind::TouchSample, 1, 250, 205);
+        send(InputKind::TouchSample, 0);
+        ticks += 500;
+        loop();
+    };
+    auto returnToFocus = [] {
+        send(InputKind::TouchSample, 1, 250, 200);
+        send(InputKind::TouchSample, 1, 400, 205);
+        send(InputKind::TouchSample, 0);
+        ticks += 500;
+        loop();
+    };
+    auto tap = [](int x, int y) {
+        send(InputKind::TouchSample, 1, x, y);
+        send(InputKind::TouchSample, 0);
+    };
+    auto preview = [&](const char *name) {
+        if (folder)
+            saveFrame(std::string(folder) + "/" + name, frame);
+    };
+    send(InputKind::UserPressed, 0); // DEVICE -> WORK
+    send(InputKind::UserPressed, 0); // WORK -> TODAY
+    swipe(); // CALENDAR
+    swipe(); // NIVEA
+    swipe(); // FOCUS
+    auto &view = Application::data().focus;
+    assert(view.mode == Focus::Mode::Ready && view.preset == 45);
+    preview("focus-ready.pgm");
+    tap(70, 341);
+    assert(view.preset == 25);
+    tap(70, 420); // The preset change may still be pending on the panel.
+    assert(view.mode == Focus::Mode::Ready);
+    ticks += 500;
+    loop();
+    tap(70, 420);
+    assert(view.mode == Focus::Mode::Running && focusWrites == 2);
+    ticks += 500;
+    loop();
+    preview("focus-running.pgm");
+    auto count = draws;
+    for (int i = 0; i < 15; ++i) {
+        ticks += 1000;
+        ++rtc.second;
+        loop();
+    }
+    assert(draws == count && focusWrites == 2);
+    tap(70, 420);
+    assert(view.mode == Focus::Mode::Paused && focusWrites == 3);
+    ticks += 500;
+    loop();
+    preview("focus-paused.pgm");
+    tap(70, 420);
+    assert(view.mode == Focus::Mode::Running && focusWrites == 4);
+    swipe(); // NEWS
+    count = draws;
+    ticks += 2 * Focus::Minute;
+    rtc.minute += 2;
+    loop();
+    assert(view.minutes == 23 && draws == count && focusWrites == 4);
+    returnToFocus();
+    assert(draws == count + 1);
+    ticks += Focus::Minute;
+    ++rtc.minute;
+    loop();
+    assert(view.minutes == 22 && draws == count + 2 && focusWrites == 4);
+    ticks += 22 * Focus::Minute;
+    rtc.minute += 22;
+    loop();
+    assert(view.mode == Focus::Mode::Done && view.rounds == 1 && focusWrites == 5);
+    preview("focus-finished.pgm");
+    tap(70, 420);
+    assert(view.phase == Focus::Phase::ShortRest && view.mode == Focus::Mode::Ready && focusWrites == 6);
+    ticks += 500;
+    loop();
+    preview("focus-break.pgm");
+    for (uint32_t cp : U"待开始进行中已暂停短休长休等待确认计时断专注今日累计完成轮数分钟提前结束跳过休息时间无法可继续保存") {
+        Glyph glyph;
+        assert(!cp || ProductFont.lookup(cp, glyph));
+    }
+    std::puts("PASS FOCUS inputs, stale-frame touch rejection, off-page timing, minute redraw and completion redraw");
+}
+
+void application(const char *folder) {
     Display failed;
     hasPsram = false;
     assert(!failed.begin());
@@ -689,14 +779,16 @@ void application() {
     ticks += 500;
     loop();
     assert(draws == 8); // IO21 leaves Calendar while the Bridge is unavailable.
+    focusApplication(folder);
+    const auto previous = draws;
     failDraw = true;
     ticks += 500;
     send(InputKind::UserPressed, 0);
-    assert(draws == 9 && panel.empty() && !pipelineReady);
+    assert(draws == previous + 1 && panel.empty() && !pipelineReady);
     const auto completed = Application::data().refreshes;
     ticks += 500;
     send(InputKind::UserPressed, 0);
-    assert(draws == 9 && completed == 8 && Application::data().refreshes == completed);
+    assert(draws == previous + 1 && completed == previous && Application::data().refreshes == completed);
 }
 } // namespace
 int main(int argc, char **argv) {
@@ -711,7 +803,7 @@ int main(int argc, char **argv) {
     pages(argc > 1 ? argv[1] : nullptr);
     calendarPage(argc > 1 ? argv[1] : nullptr);
     newsPage(argc > 1 ? argv[1] : nullptr, argc > 2 ? argv[2] : nullptr);
-    application();
+    application(argc > 1 ? argv[1] : nullptr);
     std::puts("PASS: pixel packing, clipping, image formats and dithering, text, 14 routes and "
               "frames, gestures, feed hit tests, RTC/data invalidation, throttle, PSRAM failures "
               "and physical clear.");

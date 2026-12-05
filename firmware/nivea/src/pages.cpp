@@ -54,6 +54,87 @@ void action(Canvas &c, Box b, Text str) {
     c.border(b, 5);
     c.text({b.x + 4, b.y + 15, b.w - 8, 32}, str, type(22, false, Align::Center));
 }
+constexpr int FocusActionsY = 402;
+constexpr Box FocusPrimary = span(0, 2, FocusActionsY, 58);
+constexpr Box FocusSecondary = span(2, 2, FocusActionsY, 58);
+constexpr Box FocusPresets[] = {
+    span(0, 1, 317, 58), span(1, 1, 317, 58), span(2, 1, 317, 58), span(3, 1, 317, 58)
+};
+
+Focus::Command primary(const Focus::View &view) {
+    using Focus::Command;
+    switch (view.mode) {
+    case Focus::Mode::Ready: return Command::Start;
+    case Focus::Mode::Running: return Command::Pause;
+    case Focus::Mode::Paused: case Focus::Mode::Recovery: return Command::Resume;
+    case Focus::Mode::Done: return Command::Confirm;
+    }
+    return Command::None;
+}
+
+const char *focusLabel(Focus::Command command) {
+    using Focus::Command;
+    switch (command) {
+    case Command::Start: return u8"开始";
+    case Command::Pause: return u8"暂停";
+    case Command::Resume: return u8"继续";
+    case Command::Confirm: return u8"确认";
+    case Command::End: return u8"提前结束";
+    case Command::Skip: return u8"跳过休息";
+    default: return "";
+    }
+}
+
+Focus::Command secondary(const Focus::View &view) {
+    using Focus::Command;
+    if (view.mode == Focus::Mode::Done)
+        return Command::None;
+    if (view.phase != Focus::Phase::Work)
+        return Command::Skip;
+    return view.mode != Focus::Mode::Ready ? Command::End : Command::None;
+}
+
+void focusPage(Canvas &c, const Focus::View &view) {
+    constexpr const char *phases[] = {u8"专注", u8"短休", u8"长休"};
+    constexpr const char *modes[] = {u8"待开始", u8"进行中", u8"已暂停", u8"等待确认", u8"计时中断"};
+    rule(c, span(0, 8, Top + 27, 1));
+    vertical(c, span(5, 1, 0, 0).x - 8, 175, 276);
+    label(c, span(0, 4, 178, 28), phases[unsigned(view.phase)]);
+    char text[32];
+    std::snprintf(text, sizeof text, u8"%02u 分钟", view.minutes);
+    value(c, span(0, 5, 210, 65), text, 48, true);
+    label(c, span(0, 5, 279, 30), modes[unsigned(view.mode)]);
+    if (view.phase == Focus::Phase::Work && view.mode == Focus::Mode::Ready) {
+        const unsigned minutes[] = {25, 45, 60, 90};
+        for (unsigned i = 0; i < 4; ++i) {
+            std::snprintf(text, sizeof text, "%u", minutes[i]);
+            if (view.preset == minutes[i]) {
+                const Box box = FocusPresets[i];
+                c.fill(box, 0);
+                auto style = type(22, true, Align::Center);
+                style.ink = 15;
+                c.text({box.x, box.y + 15, box.w, 32}, text, style);
+            } else {
+                action(c, FocusPresets[i], text);
+            }
+        }
+    } else if (view.mode == Focus::Mode::Recovery) {
+        value(c, span(0, 5, 321, 32), u8"时间无法确认，可继续或结束", 22);
+    }
+    label(c, span(5, 3, 184, 28), u8"今日累计专注");
+    std::snprintf(text, sizeof text, u8"%u 分钟", view.todayMinutes);
+    value(c, span(5, 3, 221, 44), view.dated ? text : "—", 34, true);
+    label(c, span(5, 3, 286, 28), u8"今日完成轮数");
+    std::snprintf(text, sizeof text, u8"%u 轮", view.rounds);
+    value(c, span(5, 3, 321, 45), view.dated ? text : "—", 34, true);
+    if (view.storageError)
+        label(c, span(5, 3, 387, 26), u8"无法保存专注状态");
+    if (!view.dated)
+        label(c, span(5, 3, 423, 26), u8"时钟不可用");
+    action(c, FocusPrimary, focusLabel(primary(view)));
+    if (secondary(view) != Focus::Command::None)
+        action(c, FocusSecondary, focusLabel(secondary(view)));
+}
 void artPanel(Canvas &c, Box b, const ImageView *asset) {
     if (!asset || asset->width <= 0 || asset->height <= 0) {
         label(c, b, u8"暂无立绘");
@@ -396,9 +477,7 @@ void life(Canvas &c, const Navigation &n, const ProductData &d) {
         if (!frame)
             value(c, span(5, 3, Top + 160, 32), u8"尚无动作序列", 20);
     } else {
-        rule(c, span(0, 8, Top + 27, 1));
-        value(c, span(0, 6, Top + 70, 44),
-              u8"暂无进行中的专注", 31);
+        focusPage(c, d.focus);
     }
 }
 void systemPage(Canvas &c, const Navigation &n, const ProductData &d) {
@@ -682,6 +761,23 @@ void rememberPresentedRows(Navigation &n, const ProductData &d) {
         std::memcpy(row.data, id.data, row.size);
     }
 }
+Focus::Command focusAction(Gesture g, const Focus::View &view) {
+    using Focus::Command;
+    if (g.kind != GestureKind::Tap)
+        return Command::None;
+    if (FocusPrimary.contains(g.x, g.y))
+        return primary(view);
+    if (FocusSecondary.contains(g.x, g.y))
+        return secondary(view);
+    if (view.phase == Focus::Phase::Work && view.mode == Focus::Mode::Ready) {
+        const Command choices[] = {Command::Set25, Command::Set45, Command::Set60, Command::Set90};
+        for (unsigned i = 0; i < 4; ++i)
+            if (FocusPresets[i].contains(g.x, g.y))
+                return choices[i];
+    }
+    return Command::None;
+}
+
 bool interact(Navigation &n, Gesture g, const ProductData &d) {
     if (g.kind == GestureKind::Left)
         return n.adjacent(1);

@@ -3,6 +3,7 @@
 #include "navigation.h"
 #include "resources.h"
 #include "services.h"
+#include "focus.h"
 
 // Borrowed immutable snapshots. Producers retain storage until the next update.
 // -1 means unavailable; zero is a real, reportable value.
@@ -70,6 +71,7 @@ struct NewsData {
     bool cached = false;
 };
 struct ProductData {
+    Focus::View focus;
     NewsData news;
     ResetReading nextReset;
     GitHubData github;
@@ -122,3 +124,4 @@ void drawPage(Canvas &canvas, const Navigation &nav, const ProductData &data);
 void reconcileDetails(Navigation &, const ProductData &);
 void rememberPresentedRows(Navigation &, const ProductData &);
 bool interact(Navigation &nav, Gesture event, const ProductData &data);
+Focus::Command focusAction(Gesture event, const Focus::View &view);
