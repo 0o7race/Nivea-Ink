@@ -9,7 +9,6 @@ enum class Page {
     GitHub,
     Today,
     Calendar,
-    Nivea,
     Focus,
     News,
     Device,

@@ -8,7 +8,7 @@
 namespace {
 using namespace Layout;
 const char *const titles[] = {
-    u8"工作概览", u8"Codex 消息", u8"音乐详情", u8"GitHub 仓库", u8"今日", u8"万年历", u8"妮薇娅",
+    u8"工作概览", u8"Codex 消息", u8"音乐详情", u8"GitHub 仓库", u8"今日", u8"万年历",
     u8"专注", u8"新闻", u8"设备状态", u8"连接管理", u8"硬件管理", u8"显示设置", u8"系统维护"
 };
 static_assert(sizeof(titles) / sizeof(*titles) == int(Page::Count), "Missing page title");
@@ -253,7 +253,8 @@ void overview(Canvas &c, const ProductData &d) {
     chart(c, span(2, 3, Top + 153, 82), u);
     vertical(c, span(5, 1, 0, 0).x - 8, Top, Body.h);
     constexpr int resetHeight = 88;
-    artPanel(c, span(5, 3, Top, Body.h - resetHeight - Gap), d.art ? d.art->portrait : nullptr);
+    artPanel(c, span(5, 3, Top, Body.h - resetHeight - Gap),
+             d.art ? d.art->portraitAt(d.portraitIndex) : nullptr);
     resetPanel(c, span(5, 3, Bottom - resetHeight, resetHeight), d.nextReset);
     rule(c, span(0, 5, Top + 247, 1));
     label(c, span(0, 2, Top + 255, 22), u8"最新 Codex 消息");
@@ -465,17 +466,6 @@ void today(Canvas &c, const Navigation &n, const ProductData &d) {
 void life(Canvas &c, const Navigation &n, const ProductData &d) {
     if (n.page == Page::Today) {
         today(c, n, d);
-    } else if (n.page == Page::Nivea) {
-        const auto *art = d.art;
-        const bool frame = art && art->frames && d.frameIndex < art->frameCount;
-        rule(c, span(0, 8, Top + 27, 1));
-        artPanel(c, span(0, 5, Top + 39, Body.h - 46),
-                 frame ? &art->frames[d.frameIndex] : art ? art->portrait : nullptr);
-        vertical(c, span(5, 1, 0, 0).x - 8, Top + 39, Body.h - 48);
-        label(c, span(5, 3, Top + 62, 26), u8"动作");
-        value(c, span(5, 3, Top + 98, 49), frame ? u8"当前帧" : u8"静态立绘", 33);
-        if (!frame)
-            value(c, span(5, 3, Top + 160, 32), u8"尚无动作序列", 20);
     } else {
         focusPage(c, d.focus);
     }

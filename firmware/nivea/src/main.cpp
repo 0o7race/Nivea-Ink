@@ -19,6 +19,7 @@ int64_t focusWallAnchor = Focus::NoWall;
 uint32_t focusWallTick = 0;
 bool displayReady = false;
 uint32_t lastClockRead = 0, visibleRevision = 0;
+Page visiblePage = Page::Count;
 
 int64_t focusWall(uint32_t now) {
     return focusWallAnchor == Focus::NoWall ? Focus::NoWall : focusWallAnchor + (now - focusWallTick);
@@ -88,6 +89,15 @@ void input(const InputEvent &event, uint32_t now) {
         refresh.request();
     }
 }
+uint64_t renderFrame() {
+    display.clearFrame();
+    auto canvas = display.canvas();
+    drawPage(canvas, navigation, state);
+    uint64_t fingerprint = 14695981039346656037ULL;
+    for (size_t i = 0; i < Display::FrameBytes; ++i)
+        fingerprint = (fingerprint ^ display.pixels()[i]) * 1099511628211ULL;
+    return fingerprint;
+}
 void present(uint32_t now) {
     const uint32_t version = state.revision[int(navigation.page)];
     if (visibleRevision != version)
@@ -104,16 +114,20 @@ void present(uint32_t now) {
         state.internalFree = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
         state.spiramFree = heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     }
-    display.clearFrame();
-    auto canvas = display.canvas();
     reconcileDetails(navigation, state);
-    drawPage(canvas, navigation, state);
-    uint64_t fingerprint = 14695981039346656037ULL;
-    for (size_t i = 0; i < Display::FrameBytes; ++i)
-        fingerprint = (fingerprint ^ display.pixels()[i]) * 1099511628211ULL;
     static uint64_t lastFrame = 0;
-    bool different = !state.refreshes || lastFrame != fingerprint;
+    auto fingerprint = renderFrame();
+    const bool overviewUpdate = navigation.page == Page::Overview &&
+                                (visiblePage != Page::Overview || visibleRevision != version);
+    // Compare with the currently displayed portrait first, so rotation never creates a refresh.
+    if (state.refreshes && lastFrame != fingerprint && overviewUpdate &&
+        state.art && state.art->alternates && state.art->alternateCount) {
+        state.portraitIndex = state.portraitIndex < state.art->alternateCount ? state.portraitIndex + 1 : 0;
+        fingerprint = renderFrame();
+    }
+    const bool different = !state.refreshes || lastFrame != fingerprint;
     lastFrame = fingerprint;
+    visiblePage = navigation.page;
     visibleRevision = version;
     refresh.finished(millis());
     if (!different) {

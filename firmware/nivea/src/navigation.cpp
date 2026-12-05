@@ -4,7 +4,6 @@
 const Route Routes[] = {
     {Section::Work, "Overview"},   {Section::Work, "Codex feed"}, {Section::Work, "Music"},
     {Section::Work, "GitHub"},     {Section::Life, "Today"},      {Section::Life, "Calendar"},
-    {Section::Life, "Nivea"},
     {Section::Life, "Focus"},      {Section::Life, "News"},       {Section::System, "Device"},
     {Section::System, "Connections"},
     {Section::System, "Hardware"}, {Section::System, "Display"},  {Section::System, "Maintenance"}};

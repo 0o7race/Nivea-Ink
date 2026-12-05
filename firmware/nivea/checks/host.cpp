@@ -235,7 +235,7 @@ void navigation() {
     Navigation n;
     ProductData d;
     int seen = 0;
-    for (int size : {4, 5, 5}) {
+    for (int size : {4, 4, 5}) {
         assert(!n.adjacent(-1));
         for (int i = 0; i < size; ++i) {
             assert(int(n.page) == seen++);
@@ -245,7 +245,10 @@ void navigation() {
         assert(!n.adjacent(1));
         n.advanceSection();
     }
-    assert(seen == 14 && n.page == Page::Overview);
+    assert(seen == 13 && n.page == Page::Overview);
+    n.open(Page::Calendar);
+    assert(n.adjacent(1) && n.page == Page::Focus);
+    assert(n.adjacent(-1) && n.page == Page::Calendar);
     assert(Routes[int(Page::GitHub)].section == Section::Work && Routes[int(Page::News)].section == Section::Life);
     n.open(Page::GitHub); assert(!n.adjacent(1)); n.advanceSection(); assert(n.page == Page::Today);
     n.open(Page::News); assert(!n.adjacent(1)); n.advanceSection(); assert(n.page == Page::Device);
@@ -297,6 +300,11 @@ void pages(const char *folder) {
     Navigation n;
     ProductData d;
     d.art = &localArt();
+    assert(d.art->alternateCount == 3 && d.art->portraitAt(0) == d.art->idle &&
+           d.art->portraitAt(99) == d.art->idle);
+    const ImageView invalid{};
+    const ArtResources fallback{d.art->idle, &invalid, 1};
+    assert(fallback.portraitAt(1) == d.art->idle);
     std::vector<uint32_t> hashes;
     for (int i = 0; i < int(Page::Count); ++i) {
         std::fill(mem.begin(), mem.end(), 255);
@@ -313,6 +321,18 @@ void pages(const char *folder) {
     std::fill(mem.begin(), mem.end(), 255);
     drawPage(c, n, d);
     auto empty = mem;
+    for (unsigned i = 0; i < 4; ++i) {
+        const auto *asset = d.art->portraitAt(i);
+        assert(asset && asset->bytes && asset->width == 288 && asset->height == 384 &&
+               asset->stride == 144 && asset->length == 55296 && asset->format == Format::Gray4);
+        d.portraitIndex = i;
+        std::fill(mem.begin(), mem.end(), 255);
+        drawPage(c, n, d);
+        assert((mem == empty) == (i == 0));
+        if (folder) saveFrame(std::string(folder) + "/overview-portrait-" + std::to_string(i) + ".pgm",
+                              mem.data());
+    }
+    d.portraitIndex = 0;
     d.usage.today = 0;
     std::fill(mem.begin(), mem.end(), 255);
     drawPage(c, n, d);
@@ -644,9 +664,10 @@ void focusApplication(const char *folder) {
             saveFrame(std::string(folder) + "/" + name, frame);
     };
     send(InputKind::UserPressed, 0); // DEVICE -> WORK
+    ticks += 340;
+    loop(); // Present OVERVIEW before leaving it, respecting the physical refresh gate.
     send(InputKind::UserPressed, 0); // WORK -> TODAY
     swipe(); // CALENDAR
-    swipe(); // NIVEA
     swipe(); // FOCUS
     auto &view = Application::data().focus;
     assert(view.mode == Focus::Mode::Ready && view.preset == 45);
@@ -719,21 +740,37 @@ void application(const char *folder) {
     allocations = samples = 0;
     setup();
     assert(draws == 1 && allocations == 1 && samples == 10);
+    auto &data = Application::data();
+    assert(data.portraitIndex == 0);
     for (int i = 0; i < 2000; ++i)
         loop();
     assert(draws == 1);
+    ticks += 500;
+    data.changed(Page::Overview); // A revision alone is not a visible data change.
+    loop();
+    assert(draws == 1 && data.portraitIndex == 0);
+    for (unsigned i = 1; i <= 4; ++i) {
+        ticks += 500;
+        data.usage.today = i * 1000;
+        data.changed(Page::Overview);
+        loop();
+        assert(draws == 1 + i && data.portraitIndex == i % 4);
+    }
+    const auto portraitDraws = draws - 1;
+    ticks += 340;
+    loop(); // The last data-driven render just restarted the existing refresh gate.
     send(InputKind::TouchSample, 1, 400, 200);
     send(InputKind::TouchSample, 0);
-    assert(draws == 1);
+    assert(draws == portraitDraws + 1);
     send(InputKind::TouchSample, 1, 400, 200);
     send(InputKind::TouchSample, 1, 250, 205);
     send(InputKind::TouchSample, 0);
-    assert(draws == 2);
+    assert(draws == portraitDraws + 2);
     send(InputKind::UserPressed, 0);
-    assert(draws == 2);
+    assert(draws == portraitDraws + 2);
     ticks += 340;
     loop();
-    assert(draws == 3);
+    assert(draws == portraitDraws + 3 && data.portraitIndex == 0);
     rtc.valid = true;
     rtc.year = 2026;
     rtc.month = 12;
@@ -742,44 +779,46 @@ void application(const char *folder) {
     rtc.minute = 30;
     ticks += 1000;
     loop();
-    assert(draws == 4);
+    assert(draws == portraitDraws + 4);
     rtc.second = 30;
     ticks += 1000;
     loop();
-    assert(draws == 4);
+    assert(draws == portraitDraws + 4);
     Application::data().changed(Page::Music);
     loop();
-    assert(draws == 4);
+    assert(draws == portraitDraws + 4);
     Application::data().agenda = "Fixture";
     Application::data().changed(Page::Today);
     loop();
-    assert(draws == 5);
+    assert(draws == portraitDraws + 5);
     ticks+=5000;
     Application::data().changed(Page::Today);
     loop();
-    assert(draws==5); // Same visible frame, even though the source revision changed.
+    assert(draws == portraitDraws + 5); // Same visible frame despite revision.
     send(InputKind::TouchSample, 1, 400, 200);
     send(InputKind::TouchSample, 1, 250, 205);
     send(InputKind::TouchSample, 0);
     ticks += 500;
     loop();
-    assert(draws == 6); // Swipe from TODAY to Calendar.
+    assert(draws == portraitDraws + 6); // Swipe from TODAY to Calendar.
     const auto calendarRevision = Application::data().revision[int(Page::Calendar)];
     ++rtc.minute;
     ticks += 1000;
     loop();
-    assert(draws == 6 && Application::data().revision[int(Page::Calendar)] == calendarRevision);
+    assert(draws == portraitDraws + 6 && Application::data().revision[int(Page::Calendar)] == calendarRevision);
     ++rtc.day;
     ticks += 1000;
     loop();
-    assert(draws == 7 && Application::data().revision[int(Page::Calendar)] != calendarRevision);
+    assert(draws == portraitDraws + 7 && Application::data().revision[int(Page::Calendar)] != calendarRevision);
     Application::data().bridge = "Bridge unavailable";
     Application::data().changed(Page::Connections);
     send(InputKind::UserPressed, 0);
     ticks += 500;
     loop();
-    assert(draws == 8); // IO21 leaves Calendar while the Bridge is unavailable.
+    assert(draws == portraitDraws + 8); // IO21 leaves Calendar while the Bridge is unavailable.
     focusApplication(folder);
+    assert(data.portraitIndex == 1); // Returning from SYSTEM allowed one rotation, LIFE did not.
+    std::puts("PASS static portrait boot default, four-frame wrap, visible data/re-entry only, no extra refresh");
     const auto previous = draws;
     failDraw = true;
     ticks += 500;
@@ -804,7 +843,7 @@ int main(int argc, char **argv) {
     calendarPage(argc > 1 ? argv[1] : nullptr);
     newsPage(argc > 1 ? argv[1] : nullptr, argc > 2 ? argv[2] : nullptr);
     application(argc > 1 ? argv[1] : nullptr);
-    std::puts("PASS: pixel packing, clipping, image formats and dithering, text, 14 routes and "
+    std::puts("PASS: pixel packing, clipping, image formats and dithering, text, 13 routes and "
               "frames, gestures, feed hit tests, RTC/data invalidation, throttle, PSRAM failures "
               "and physical clear.");
 }

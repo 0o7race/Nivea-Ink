@@ -48,9 +48,19 @@ const uint8_t portraitPixels[] = {
 };
 static_assert(sizeof(portraitPixels) == 288 * 384 / 2, "Invalid portrait size");
 const ImageView portrait = {portraitPixels, sizeof(portraitPixels), 288, 384, 144, Format::Gray4};
-const ArtResources art = {&portrait, nullptr, 0};
+#include "../assets/portrait-alternates.inc"
+const ArtResources art = {&portrait, alternatePortraits, sizeof(alternatePortraits) / sizeof(*alternatePortraits)};
 } // namespace
 const Typeface ProductFont = {24, 20, lookup};
 const ArtResources &localArt() { return art; }
+const ImageView *ArtResources::portraitAt(size_t index) const {
+    if (index == 0 || index > alternateCount || !alternates || !idle)
+        return idle;
+    const auto &image = alternates[index - 1];
+    if (!image.bytes || image.width != idle->width || image.height != idle->height ||
+        image.stride != idle->stride || image.length != idle->length || image.format != idle->format)
+        return idle;
+    return &image;
+}
 
 const Typeface JapaneseProductFont = {24, 20, japaneseLookup};

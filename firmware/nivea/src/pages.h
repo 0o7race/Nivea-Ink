@@ -106,7 +106,7 @@ struct ProductData {
     bool calendarEventsConfigured = false;
     uint32_t calendarNow = 0;
     const ArtResources *art = nullptr;
-    unsigned frameIndex = 0;
+    size_t portraitIndex = 0;
     RtcReading rtc;
     bool busReady = false, touchReady = false;
     unsigned internalFree = 0, spiramFree = 0, refreshes = 0;
