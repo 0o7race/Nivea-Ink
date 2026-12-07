@@ -1,4 +1,5 @@
 #include "bridge_client.h"
+#include "ble_server.h"
 #include "pairing_config.h"
 #include "weather_config.h"
 #include <rapidjson/writer.h>
@@ -311,6 +312,62 @@ void pollRange(CalendarEvents::Request &last, uint32_t &lastPoll, bool reconnect
     } else
         free(r.wire.body);
 }
+// Transfer ownership to the existing main-loop Receiver queue.
+bool receiveBle(const char *data, size_t size) {
+    if (!queue || !data || !size || size > 65536) return false;
+    rapidjson::Document d;
+    d.Parse<rapidjson::kParseValidateEncodingFlag>(data, size);
+    if (d.HasParseError() || !d.IsObject() || !d.HasMember("type") || !d["type"].IsString()) return false;
+    if (d["type"] == "nivea.calendar.snapshot" || d["type"] == "nivea.usage.observation") {
+        if (!d.HasMember("payload") || !d["payload"].IsObject()) return false;
+        rapidjson::StringBuffer serialized;
+        rapidjson::Writer<rapidjson::StringBuffer> writer(serialized);
+        d["payload"].Accept(writer);
+        char *body = buffer(serialized.GetSize());
+        if (!body) return false;
+        memcpy(body, serialized.GetString(), serialized.GetSize()+1);
+        if (d["type"] == "nivea.calendar.snapshot") {
+            CalendarSnapshot snapshot;
+            bool ok = calendarMailbox && readCalendarSnapshot(body, serialized.GetSize(), snapshot);
+            free(body);
+            return ok && xQueueOverwrite(calendarMailbox, &snapshot) == pdTRUE;
+        }
+        Reply reply{Count, body, int(serialized.GetSize()), true, false, 0, 200};
+        if (xQueueSend(queue, &reply, 0) != pdTRUE) { free(body); return false; }
+        return true;
+    }
+    if (d["type"] == "nivea.calendar.range") {
+        if (!calendarRangeReply || !d.HasMember("payload") || !d["payload"].IsObject()) return false;
+        const auto &v = d["payload"];
+        if (!v.HasMember("first") || !v["first"].IsInt() || !v.HasMember("day") || !v["day"].IsInt() || !v.HasMember("offset") || !v["offset"].IsInt()) return false;
+        rapidjson::StringBuffer serialized;
+        rapidjson::Writer<rapidjson::StringBuffer> writer(serialized);
+        v.Accept(writer);
+        if (serialized.GetSize() > CalendarEvents::MaxBody) return false;
+        char *body = buffer(serialized.GetSize());
+        if (!body) return false;
+        memcpy(body, serialized.GetString(), serialized.GetSize()+1);
+        CalendarRangeReply reply{};
+        reply.key.first = v["first"].GetInt(); reply.key.day = v["day"].GetInt(); reply.key.offset = v["offset"].GetInt();
+        reply.wire = {Count, body, int(serialized.GetSize()), true, false, 0, 200};
+        if (xQueueSend(calendarRangeReply, &reply, 0) != pdTRUE) { free(body); return false; }
+        return true;
+    }
+    Slot slot = Count;
+    for (int i = 0; i < Count; ++i) {
+        if (bridgeSlot(Slot(i)) && d["type"] == types[i]) { slot = Slot(i); break; }
+    }
+    if (slot == ComputerMusic && d.HasMember("source") && d["source"] == "phone") slot = PhoneMusic;
+    if (slot == Count) return false;
+    char *copy = buffer(size);
+    if (!copy) return false;
+    memcpy(copy, data, size);
+    copy[size] = 0;
+    Reply msg{slot, copy, int(size), true, false, 0, 200};
+    if (xQueueSend(queue, &msg, 0) != pdTRUE) { free(copy); return false; }
+    link = Paired;
+    return true;
+}
 void worker(void *) {
     WiFi.persistent(false);
     WiFi.mode(WIFI_STA);
@@ -444,10 +501,13 @@ void begin(ProductData &ui) {
         prefs.getBytes("config1", &cfg, sizeof cfg) != sizeof cfg ||
         !memchr(cfg.provider, 0, sizeof cfg.provider) || !memchr(cfg.place, 0, sizeof cfg.place)) {
         cfg = Config{};
-        return;
+        cfg.generation = 1;
+        memcpy(cfg.calendar, "computer", sizeof "computer");
     }
-    if (!cfg.generation)
-        return;
+    if (!cfg.generation) {
+        cfg.generation = 1;
+        memcpy(cfg.calendar, "computer", sizeof "computer");
+    }
     WeatherConfig::load(prefs, cfg.generation, cfg.provider, cfg.place, weather);
     receiver.configure(weather.provider, weather.place, cfg.calendar, weather.follow);
     SpiffsVolume volume;
@@ -512,8 +572,8 @@ void begin(ProductData &ui) {
         }
     }
     link = Joining;
-    if (!queue || xTaskCreate(worker, "bridge", 8192, nullptr, 1, nullptr) != pdPASS)
-        link = Failure;
+    if (queue) BleServer::begin(receiveBle);
+    else link = Failure;
 }
 void pollCalendar(ProductData &ui, const Navigation &nav, uint32_t now) {
     if (!calendarRequest)
@@ -531,6 +591,7 @@ void pollCalendar(ProductData &ui, const Navigation &nav, uint32_t now) {
     if (!(key == requested)) {
         requested = key;
         xQueueOverwrite(calendarRequest, &key);
+        BleServer::setRequest(key.first, key.day, key.offset);
     }
     CalendarRangeReply reply{};
     if (xQueueReceive(calendarRangeReply, &reply, 0) == pdTRUE) {
@@ -557,6 +618,8 @@ void pollCalendar(ProductData &ui, const Navigation &nav, uint32_t now) {
 }
 void poll(ProductData &ui, uint32_t now) {
     provisioning();
+    BleServer::poll();
+    if (link.load() != Failure) link = BleServer::connected() ? Paired : Offline;
     if (!cfg.generation)
         return;
     static int previous = -1;
@@ -565,7 +628,7 @@ void poll(ProductData &ui, uint32_t now) {
     static PageChanges changes;
     if (state != previous) {
         bool connected = state == Paired || state == Syncing || state == Denied || state == Failure || state == Backpressure;
-        ui.wifi = connected && WiFi.status() == WL_CONNECTED ? "Connected" : "Offline";
+        ui.wifi = WiFi.status() == WL_CONNECTED ? "Connected" : "Offline";
         ui.bridge = links[state];
         if (state != Paired && state != Syncing && state != Backpressure)
             for (auto &e : receiver.entries)
@@ -595,10 +658,26 @@ void poll(ProductData &ui, uint32_t now) {
         const auto previousNewsState = receiver.newsState;
         const auto previousNewsFault = receiver.newsFault;
         if (msg.body) {
+            // A newly provisioned BLE device follows the Bridge weather provider.
+            if (msg.slot == Weather && !weather.provider[0]) {
+                Sync::Doc validated;
+                Slot validatedSlot = Count;
+                const bool validWeather = !strcmp(validate(msg.body, msg.size, validated, validatedSlot), "OK") && validatedSlot == Weather;
+                rapidjson::Document packet;
+                packet.Parse<rapidjson::kParseValidateEncodingFlag>(msg.body, msg.size);
+                if (validWeather && !packet.HasParseError() && packet.IsObject() && packet.HasMember("provider") &&
+                    packet["provider"].IsString() &&
+                    packet["provider"].GetStringLength() < sizeof weather.provider &&
+                    WeatherConfig::visibleLabel(packet["provider"].GetString(), packet["provider"].GetStringLength(), 64)) {
+                    memcpy(weather.provider, packet["provider"].GetString(), packet["provider"].GetStringLength() + 1);
+                    weather.follow = 1;
+                    receiver.configure(weather.provider, weather.place, cfg.calendar, true);
+                }
+            }
             bool contentChanged = false;
             const char *result =
                 receiver.accept(msg.body, msg.size, msg.slot, Origin::Bridge, utc(ui.rtc),
-                                msg.online && WiFi.status() == WL_CONNECTED && state != Failure && state != Denied &&
+                                msg.online && state != Failure && state != Denied &&
                                     state != Offline && state != Joining,
                                 msg.stale, &contentChanged);
             Serial.printf("[SYNC] id=%u receiver=%s\n", msg.id, result);

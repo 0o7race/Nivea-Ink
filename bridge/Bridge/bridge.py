@@ -701,6 +701,10 @@ def main():
             workers.append(threading.Thread(target=news_source.run,args=(store,STOP,args.news_config),daemon=True))
         for worker in workers:
             worker.start()
+    import ble_publisher
+    worker = threading.Thread(target=ble_publisher.run, args=(store, STOP, now, device_usage_today), daemon=True)
+    workers.append(worker)
+    worker.start()
     if args.stop_on_stdin:
         def supervise():
             # The parent owns this pipe. EOF also stops an orphaned listener.
