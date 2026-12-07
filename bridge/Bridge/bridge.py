@@ -326,11 +326,11 @@ def rpc_sequence(exe, calls, timeout=25):
 def rpc_profile(exe, timeout=25):
     return rpc_call(exe, 'account/usage/read', timeout)
 
-def account_usage(exe, zone):
-    return read_account_usage(exe, zone)[0]
+def account_usage(exe, zone, assume_missing_zero=False):
+    return read_account_usage(exe, zone, assume_missing_zero=assume_missing_zero)[0]
 
 
-def read_account_usage(exe, zone):
+def read_account_usage(exe, zone, assume_missing_zero=False):
     """Return the validated Usage packet and whether WHAM confirmed it."""
     started = now()
     profile = rpc_profile(exe)
@@ -339,9 +339,9 @@ def read_account_usage(exe, zone):
     if observed.astimezone(zone).date() != day:
         raise ValueError('crossed statistics day')
     try:
-        return profile_packet(profile, zone, observed), False
+        return profile_packet(profile, zone, observed, sparse_zero=assume_missing_zero), False
     except ValueError as exc:
-        if str(exc) != 'missing completed daily bucket':
+        if str(exc) not in ('missing completed daily bucket', 'sparse zero preconditions not met'):
             raise
     # Read profile and credential in a single CLI session. A changed snapshot
     # must wait for the next ordinary poll, even if its lifetime is identical.
@@ -575,7 +575,9 @@ def collect_once(store, args, zone):
             if kind == 'codex.quota':
                 snapshot = current_quota(args.codex_exe)
             else:
-                snapshot, wham_confirmed = read_account_usage(args.codex_exe, zone)
+                snapshot, wham_confirmed = read_account_usage(
+                    args.codex_exe, zone,
+                    assume_missing_zero=getattr(args, 'assume_missing_zero', False))
             after = account_scope(args.codex_exe)
             bind_scope(after)
             if after != scope:

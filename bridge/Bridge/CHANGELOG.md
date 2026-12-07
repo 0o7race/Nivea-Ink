@@ -1,3 +1,8 @@
+# Bridge 0.1.10 · BRIDGE-USAGE-02
+
+- 恢复 `assumeMissingZero` / `--assume-missing-zero` 对账户 Usage 采集的作用。在统计起点已覆盖且可见日桶合计等于账户累计时，按现有稀疏日桶规则将缺失的已完成日期补为 0。
+- 累计有差额或覆盖不足时沿用 WHAM 补证。无法唯一确认的用量仍保留未知状态。今日缺桶继续为 `null`，关闭选项时沿用严格模式。
+
 # Bridge 0.1.10 · M8.6-03 H716 本机今日 Token
 
 - 增加 Bearer 只读接口 `/api/v1/codex/usage-today`，为 H716 单独提供有效的 UTC 当日本机观测及观测时刻。

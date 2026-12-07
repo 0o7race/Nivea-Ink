@@ -43,8 +43,9 @@ class UsageEvidenceTests(unittest.TestCase):
              patch.object(evidence, 'fetch_profile', return_value=self.wham) as fetch:
             return bridge.account_usage('fixture', self.zone), fetch.call_count
 
-    def poll_usage(self, store, final_scope=b'fixture'):
-        args = SimpleNamespace(account=True, codex_home=Path('.'), codex_exe='fixture')
+    def poll_usage(self, store, final_scope=b'fixture', assume_missing_zero=False):
+        args = SimpleNamespace(account=True, codex_home=Path('.'), codex_exe='fixture',
+                               assume_missing_zero=assume_missing_zero)
         quota = bridge.packet('codex.quota', bridge.quota_data({
             'primary': {'window_minutes': 300, 'used_percent': 3}}), self.at)
         with patch.object(bridge, 'now', return_value=self.at), \
@@ -53,8 +54,49 @@ class UsageEvidenceTests(unittest.TestCase):
              patch.object(bridge, 'current_quota', return_value=quota), \
              patch.object(bridge, 'rpc_profile', return_value=self.profile), \
              patch.object(bridge, 'rpc_sequence', return_value=(self.profile, {})), \
-             patch.object(evidence, 'fetch_profile', return_value=self.wham):
+             patch.object(evidence, 'fetch_profile', return_value=self.wham) as fetch:
             bridge.collect_once(store, args, self.zone)
+        return fetch.call_count
+
+    def test_sparse_zero_fills_completed_days_and_preserves_today(self):
+        for days in ((9,), (7, 8, 9)):
+            for today in (None, 0, 2):
+                with self.subTest(days=days, today=today):
+                    self.profile = {'summary': {'lifetimeTokens': 9 - len(days) + (today or 0)},
+                                    'dailyUsageBuckets': [
+                                        {'startDate': f'2026-12-{i:02}', 'tokens': 1}
+                                        for i in range(1, 10) if i not in days]}
+                    if today is not None:
+                        self.profile['dailyUsageBuckets'].append(
+                            {'startDate': '2026-12-10', 'tokens': today})
+                    store = bridge.Store()
+                    self.assertEqual(self.poll_usage(store, assume_missing_zero=True), 0)
+                    data = store.data['codex.usage']['data']
+                    self.assertEqual(data['yesterday'], 0)
+                    self.assertEqual(data['today'], today)
+                    self.assertEqual(data['last7Days'], 7 - len(days))
+                    self.assertEqual([row['tokens'] for row in data['dailyLast7Days']],
+                                     [int(i not in days) for i in range(3, 10)])
+
+    def test_sparse_zero_falls_back_to_wham_for_unexplained_positive_usage(self):
+        self.omit(8, 9)
+        store = bridge.Store()
+        self.assertEqual(self.poll_usage(store, assume_missing_zero=True), 1)
+        self.assertNotIn('codex.usage', store.data)
+        self.assertIn('WHAM insufficient cumulative evidence', store.errors['codex.usage'])
+
+    def test_sparse_zero_falls_back_to_wham_for_unique_positive_bucket(self):
+        self.omit(9)
+        store = bridge.Store()
+        self.assertEqual(self.poll_usage(store, assume_missing_zero=True), 1)
+        self.assertEqual(store.data['codex.usage']['data']['yesterday'], 1)
+
+    def test_strict_collection_requires_wham_even_if_visible_buckets_equal_lifetime(self):
+        self.omit(9)
+        self.profile['summary']['lifetimeTokens'] = 9
+        store = bridge.Store()
+        self.assertEqual(self.poll_usage(store), 1)
+        self.assertNotIn('codex.usage', store.data)
 
     def test_complete_uses_only_rpc(self):
         packet, calls = self.collect()
