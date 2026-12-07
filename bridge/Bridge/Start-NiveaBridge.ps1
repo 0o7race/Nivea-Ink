@@ -86,7 +86,9 @@ function Start-Nivea {
     foreach ($f in @($python,$dpapi)) { if (!(Test-Path -LiteralPath $f -PathType Leaf)) { throw 'Runtime or existing DPAPI pairing file missing.' } }
     if ($cfg.mode -notin @('lan','loopback')) { throw 'Select lan or loopback explicitly in settings.' }
     $address = '127.0.0.1'
-    if (!$Loopback -and $cfg.mode -eq 'lan') {
+    # Existing LAN profiles can launch BLE on any network. A LAN diagnostic
+    # listener still requires explicit opt-in and the saved trusted WLAN.
+    if (!$Loopback -and $cfg.mode -eq 'lan' -and $cfg.lanDiagnostics -eq $true) {
         $address = Wait-TrustedAddress $cfg
         if (!$address) { return }
     }
@@ -113,9 +115,12 @@ function Start-Nivea {
         if ($cfg.assumeMissingZero) { $arguments += ' --assume-missing-zero' }
         if ($address -ne '127.0.0.1') { $arguments += ' --lan --bind ' + $address }
         if ($CheckOnly) {
-            & $python -B (Join-Path $PSScriptRoot 'bridge.py') --help | Out-Null
-            if ($LASTEXITCODE) { throw 'Bridge dependency preflight failed. Run setup.bat in this release directory.' }
-            Write-Host 'PASS: configuration, local key, trusted binding, port and Python dependency preflight.'; return
+            Push-Location $PSScriptRoot
+            try {
+                & $python -B -c 'import bridge, ble_transport' | Out-Null
+                if ($LASTEXITCODE) { throw 'Bridge dependency preflight failed. Run setup.bat in this release directory.' }
+            } finally { Pop-Location }
+            Write-Host 'PASS: configuration, local key, port and Python BLE dependencies.'; return
         }
         $start = [Diagnostics.ProcessStartInfo]::new()
         $start.FileName = $python
@@ -125,7 +130,7 @@ function Start-Nivea {
         $start.UseShellExecute = $false
         $start.CreateNoWindow = $Background.IsPresent
         $start.EnvironmentVariables['NIVEA_BRIDGE_PAIRING_KEY'] = $key
-        Write-Host "Bridge $address on port $port. If LAN IPv4 changed, update device pairing. Ctrl+C stops."
+        Write-Host "Bridge BLE synchronization active on startup. Diagnostics at http://${address}:$port/. Ctrl+C stops."
         $child = [Diagnostics.Process]::Start($start)
         try {
             if ($Background) { Write-Host 'NIVEA:child-started' }

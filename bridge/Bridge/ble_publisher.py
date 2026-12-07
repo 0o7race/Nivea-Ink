@@ -35,14 +35,18 @@ def run(store, stop, now, usage_observation, transport_factory=None, interval=15
                         tx.send({'type': 'nivea.usage.observation', 'payload': observation})
                     except Exception as exc:
                         log.debug('Usage observation unavailable: %s', exc)
-                request = tx.read_calendar_request()
-                if all(type(request.get(k)) is int for k in ("first", "day", "offset")) and request["offset"] >= 0:
-                    query = "first={first}&day={day}&offset={offset}".format(**request)
-                    key = calendar_range.read_query(query)
-                    with store.lock:
-                        current = store.calendar_range
-                    view = calendar_range.project(current, now(), *key)
-                    tx.send({"type": "nivea.calendar.range", "payload": view})
+                try:
+                    request = tx.read_calendar_request()
+                    fields = ("first", "day", "offset")
+                    if isinstance(request, dict) and all(type(request.get(k)) is int for k in fields) and request["offset"] >= 0:
+                        query = "first={first}&day={day}&offset={offset}".format(**request)
+                        key = calendar_range.read_query(query)
+                        with store.lock:
+                            current = store.calendar_range
+                        view = calendar_range.project(current, now(), *key)
+                        tx.send({"type": "nivea.calendar.range", "payload": view})
+                except Exception as exc:
+                    log.warning('BLE calendar range unavailable: %s', exc)
                 for packet in packets:
                     if stop.is_set():
                         break

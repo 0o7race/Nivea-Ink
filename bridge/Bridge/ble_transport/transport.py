@@ -326,15 +326,14 @@ class BleTransport:
         target_name = self.config.device_name
 
         def matches(device, adv_data) -> bool:
-            if target_addr is not None:
-                return (device.address or "").lower() == target_addr
-            uuids = [u.lower() for u in (adv_data.service_uuids or [])]
-            if target_uuid in uuids:
-                return True
-            if target_name:
-                dev_name = device.name or adv_data.local_name or ""
-                return dev_name == target_name
-            return False
+            if target_addr and (device.address or "").lower() != target_addr:
+                return False
+            if target_uuid not in {uuid.lower() for uuid in (adv_data.service_uuids or [])}:
+                return False
+            # The prototype advertises the same service. Wait for the formal name
+            # in the scan response before sending any Bridge data.
+            name = adv_data.local_name or device.name
+            return target_name is None or name == target_name
 
         device = await BleakScanner.find_device_by_filter(matches, timeout=scan_timeout)
         if device is None:
@@ -472,10 +471,14 @@ class BleTransport:
     def _on_ack_notification(self, _sender: Any, data: bytearray) -> None:
         try:
             ack = parse_ack(bytes(data))
-        except BleProtocolError as exc:
-            logger.warning("Failed to parse ACK notification: %s", exc)
+        except (ValueError, TypeError, OverflowError):
+            # A notification may be shortened to the negotiated ATT MTU.
+            # The full JSON remains available as the characteristic's read value.
+            logger.debug("Incomplete or invalid ACK notification")
             return
+        self._resolve_ack(ack)
 
+    def _resolve_ack(self, ack: AckResult) -> None:
         fut = self._pending_acks.get(ack.msg_id)
         if fut is None and ack.msg_id == 0 and self._active_msg_id is not None:
             fut = self._pending_acks.get(self._active_msg_id)
@@ -498,6 +501,42 @@ class BleTransport:
                 fut.set_exception(exc)
         self._pending_acks.clear()
         self._active_msg_id = None
+
+    async def _wait_for_ack(self, client, msg_id, ack_future, timeout) -> AckResult:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while True:
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                raise BleAckTimeoutError(
+                    f"Timed out waiting for H716 ACK (msgId={msg_id}, timeout={timeout:.1f}s)"
+                )
+            done, _ = await asyncio.wait({ack_future}, timeout=min(0.25, remaining))
+            if done:
+                return ack_future.result()
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                continue
+            try:
+                raw = await asyncio.wait_for(
+                    client.read_gatt_char(self.config.ack_char_uuid), timeout=remaining
+                )
+            except TimeoutError:
+                continue
+            except Exception as exc:
+                if not client.is_connected:
+                    raise BleConnectionError("BLE disconnected while waiting for ACK") from exc
+                logger.debug("GATT ACK read failed", exc_info=True)
+                continue
+            try:
+                ack = parse_ack(bytes(raw))
+            except (ValueError, TypeError, OverflowError):
+                continue
+            # Read may still return the previous message or the boot marker.
+            if ack.msg_id == msg_id:
+                self._resolve_ack(ack)
+            if ack_future.done():
+                return ack_future.result()
 
     async def _send_async(self, payload: bytes, ack_timeout: float) -> AckResult:
         assert self._op_lock is not None and self._tx_lock is not None
@@ -534,12 +573,7 @@ class BleTransport:
                     except Exception as exc:
                         raise BleConnectionError(f"BLE write failed for msgId={msg_id}: {exc}") from exc
 
-                try:
-                    ack = await asyncio.wait_for(ack_future, timeout=ack_timeout)
-                except TimeoutError as exc:
-                    raise BleAckTimeoutError(
-                        f"Timed out waiting for H716 ACK (msgId={msg_id}, timeout={ack_timeout:.1f}s)"
-                    ) from exc
+                ack = await self._wait_for_ack(client, msg_id, ack_future, ack_timeout)
 
                 if ack.msg_id != msg_id or ack.length != len(payload):
                     raise BleProtocolError(
@@ -558,5 +592,9 @@ class BleTransport:
                 return ack
             finally:
                 self._pending_acks.pop(msg_id, None)
+                if not ack_future.done():
+                    ack_future.cancel()
+                elif not ack_future.cancelled():
+                    ack_future.exception()
                 if self._active_msg_id == msg_id:
                     self._active_msg_id = None

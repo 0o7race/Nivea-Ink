@@ -7,7 +7,7 @@ $null=New-Item -ItemType Directory -Path $Scratch
 $dir=(Resolve-Path $Scratch).Path
 $runtime=(Resolve-Path $RuntimeDirectory).Path
 # An independent launcher namespace and port isolate this test from the daily service.
-foreach ($item in 'Start-NiveaBridge.ps1','Start-NiveaBridge.cmd','bridge.py','sources.py','news_source.py','calendar_source.py','github_source.py','weather.py','cities.json.gz','WeatherLocation.ps1','usage_evidence.py','protocol') {
+foreach ($item in 'Start-NiveaBridge.ps1','Start-NiveaBridge.cmd','bridge.py','sources.py','news_source.py','calendar_source.py','github_source.py','weather.py','cities.json.gz','WeatherLocation.ps1','usage_evidence.py','ble_publisher.py','ble_transport','protocol') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $item) -Destination $dir -Recurse
 }
 $fixtureRuntime=Join-Path $dir 'runtime'
@@ -38,6 +38,7 @@ try {
         Write-Output "Actual WLAN GUID type: $($trustedAdapter[0].InterfaceGuid.GetType().FullName); original comparison: $oldMatch"
         $probe=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Parse($address),0)
         $probe.Start(); $trusted.port=$probe.LocalEndpoint.Port; $probe.Stop()
+        $trusted | Add-Member -NotePropertyName lanDiagnostics -NotePropertyValue $true -Force
         $trusted.runtimeDirectory=$fixtureRuntime
         $trusted | ConvertTo-Json | Set-Content -LiteralPath $config
         & $script -Settings $config -CheckOnly
@@ -54,7 +55,7 @@ try {
         if ($failure -notlike 'Port unavailable.*') { throw 'Occupied loopback port was not rejected.' }
         Write-Output 'PASS: OS port conflict'
     } finally { $probe.Stop() }
-    & (Join-Path $dir 'Start-NiveaBridge.cmd') -Settings $config -Loopback -CheckOnly
+    & (Join-Path $dir 'Start-NiveaBridge.cmd') -Settings $config -CheckOnly
     if ($LASTEXITCODE) { throw 'CMD loopback preflight failed.' }
     $argsList="-NoProfile -File `"$script`" -Settings `"$config`" -Loopback"
     $proc=Start-Process powershell.exe -ArgumentList $argsList -PassThru -WindowStyle Hidden

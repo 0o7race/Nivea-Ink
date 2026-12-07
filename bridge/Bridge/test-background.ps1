@@ -11,7 +11,7 @@ $keyFile = Join-Path $dir '.pairing-key.dpapi'
 $log = Join-Path $dir 'logs/background.log'
 $manage = Join-Path $dir 'Manage-NiveaBridge.ps1'
 $launcher = Join-Path $dir 'Start-NiveaBridge.ps1'
-foreach ($item in 'Manage-NiveaBridge.ps1','Start-NiveaBridge.ps1','background.py','sources.py','news_source.py','calendar_source.py','github_source.py','weather.py','cities.json.gz','WeatherLocation.ps1','usage_evidence.py','protocol') {
+foreach ($item in 'Manage-NiveaBridge.ps1','Start-NiveaBridge.ps1','background.py','sources.py','news_source.py','calendar_source.py','github_source.py','weather.py','cities.json.gz','WeatherLocation.ps1','usage_evidence.py','ble_publisher.py','ble_transport','protocol') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $item) -Destination $dir -Recurse
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'bridge.py') -Destination (Join-Path $dir 'bridge_service.py')
@@ -123,7 +123,7 @@ try {
     if ($Direct) { Write-Output 'PASS failure exit propagation and manual relaunch.' }
     else { Write-Output 'PASS actual Task Scheduler recovery after injected child exit, new PID and healthy service.' }
     if ($Direct) { Stop-Direct $owner; $owner.Dispose(); $owner=$null } else { Manage Stop }
-    $cfg.mode='lan'; $cfg.profileName='Nivea isolated fixture'; $cfg.interfaceGuid=[guid]::NewGuid().ToString()
+    $cfg.mode='lan'; $cfg.lanDiagnostics=$true; $cfg.profileName='Nivea isolated fixture'; $cfg.interfaceGuid=[guid]::NewGuid().ToString()
     Save-Settings
     if ($Direct) { $owner=Start-Direct } else { Manage Start }
     Wait-Log 'waiting-wlan'

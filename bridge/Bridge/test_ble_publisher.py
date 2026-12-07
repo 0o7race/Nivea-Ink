@@ -14,7 +14,7 @@ class Store:
     mode = 'live'
     diagnostic = {}
     calendar_range = ('unconfigured', '0' * 32, None, ())
-    news = {'type': 'news.rss'}
+    news = ble_publisher.news_source.envelope()
     def snapshot(self):
         return {'mode':'live', 'calendarNext':None, 'errors':{}, 'modules': {
             'calendar.today': {'snapshot': {'type':'calendar.today'}, 'status':'live'},
@@ -30,9 +30,8 @@ class Transport:
 class PublisherTest(unittest.TestCase):
     def test_sends_range_and_existing_snapshots_and_closes(self):
         tx=Transport(); stop=Stop()
-        with patch.object(ble_publisher.news_source, 'current_view', side_effect=lambda news, now: news):
-            ble_publisher.run(Store(), stop, lambda: datetime.now(timezone.utc), lambda d, n: None,
-                              transport_factory=lambda:tx, interval=1)
+        ble_publisher.run(Store(), stop, lambda: datetime.now(timezone.utc), lambda d, n: None,
+                          transport_factory=lambda: tx, interval=1)
         self.assertTrue(tx.closed)
         kinds=[p['type'] for p in tx.sent]
         self.assertIn('nivea.calendar.range', kinds)
@@ -41,4 +40,17 @@ class PublisherTest(unittest.TestCase):
         self.assertIn('news.rss', kinds)
         self.assertEqual(next(p for p in tx.sent if p['type']=='nivea.calendar.range')['payload']['day'], 20001)
 
-if __name__ == '__main__': unittest.main()
+    def test_failed_calendar_read_does_not_block_regular_snapshots(self):
+        tx = Transport()
+        with patch.object(tx, 'read_calendar_request', side_effect=RuntimeError('unavailable')):
+            with self.assertLogs(ble_publisher.log, level='WARNING'):
+                ble_publisher.run(
+                    Store(), Stop(), lambda: datetime.now(timezone.utc), lambda d, n: None,
+                    transport_factory=lambda: tx, interval=1,
+                )
+        self.assertIn('codex.quota', [packet['type'] for packet in tx.sent])
+        self.assertTrue(tx.closed)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -7,3 +7,12 @@
 安装 Windows Bridge 依赖：`python -m pip install -r bridge/Bridge/requirements-windows.txt`。固件使用 `pio run -d firmware/nivea -e nivea-h716` 构建；此命令不执行烧录。
 
 本次本地检查：H716 编译成功；模拟 BLE 分包、ACK、日历请求和 Bridge 回归测试通过。完整 Bridge 测试集中的旧版兼容性用例需要另行提供 M5.3 Receiver 可执行文件；原有 Receiver 独立测试还需要仓库未包含的完整协议样例。真实 BLE 连接、重连、数据展示和持久化由后续硬件测试验证。
+
+
+## H716 展示候选
+
+Windows Bridge 和候选固件请使用同一迁移分支。正式广播名为 `Nivea-Ink`。Bridge 同时匹配广播名和服务 UUID，原型广播 `Nivea-Ink-POC` 不参与正式同步。设备通知放不下完整 ACK 时，Bridge 读取 ACK 特征的完整 JSON，并核对消息 ID、长度和 CRC32。
+
+使用现有配置从 `bridge/Bridge/Start-NiveaBridge.cmd` 启动。原 LAN 配置默认走本地诊断端口，旧版可信 WLAN 监听只在显式设置 `lanDiagnostics: true` 时启用。依赖安装完成后可用 `Start-NiveaBridge.cmd -CheckOnly` 核对启动配置和 Python BLE 依赖。
+
+现场首轮用单台 H716 和演示样例验证。候选固件已通过本地编译，真实蓝牙连接、屏幕刷新和断线重连仍需要同一台 Windows 电脑与 H716 联调确认。当前 GATT 未启用蓝牙配对加密，展示使用样例数据。

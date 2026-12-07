@@ -682,6 +682,11 @@ def main():
                 p.error('hidden local input unavailable; use a local secret store')
     if not 24<=len(key)<=128 or not all(ch.isascii() and (ch.isalnum() or ch in '-_') for ch in key):
         p.error('pairing key must be 24-128 URL-safe characters')
+    # Fail before starting the service if the Windows BLE runtime is missing.
+    try:
+        from ble_transport import BleTransport
+    except ImportError as exc:
+        p.error(f'BLE dependencies unavailable: {exc}. Run setup.bat.')
     server=ThreadingHTTPServer((str(args.bind) if args.bind else '127.0.0.1',args.port),handler(store,key))
     workers = []
     if args.demo:
@@ -702,7 +707,9 @@ def main():
         for worker in workers:
             worker.start()
     import ble_publisher
-    worker = threading.Thread(target=ble_publisher.run, args=(store, STOP, now, device_usage_today), daemon=True)
+    worker = threading.Thread(
+        target=ble_publisher.run, args=(store, STOP, now, device_usage_today, BleTransport), daemon=True
+    )
     workers.append(worker)
     worker.start()
     if args.stop_on_stdin:
