@@ -20,7 +20,7 @@ bool presetAllowed(unsigned minutes) {
 }
 
 uint32_t duration(const Record &r) {
-    return Minute * (r.phase == Phase::Work ? r.preset : r.phase == Phase::ShortRest ? 5 : 15);
+    return Minute * phaseMinutes(r.phase, r.preset);
 }
 
 int32_t civilDay(int64_t wall) {

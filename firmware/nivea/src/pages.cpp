@@ -2,6 +2,7 @@
 #include "pages.h"
 #include "layout.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -31,6 +32,24 @@ TextStyle type(int size, bool bold = false, Align align = Align::Left) {
     style.ellipsize = true;
     return style;
 }
+TextStyle uiType(int size, bool bold = false, Align align = Align::Left) {
+    auto style = type(size, bold, align);
+    style.face = &OpenSansUiFont;
+    return style;
+}
+void heading(Canvas &c, Box box, Text text, int size = 23) {
+    c.text(box, text, uiType(size));
+}
+void uiLabel(Canvas &c, Box box, Text text, Align align = Align::Left) {
+    auto style = uiType(16, true, align);
+    style.ink = 3;
+    c.text(box, text, style);
+}
+void uiNumber(Canvas &c, Box box, Text text, int size, Align align = Align::Left) {
+    auto style = uiType(size, false, align);
+    style.tabular = true;
+    c.text(box, text, style);
+}
 void label(Canvas &c, Box b, Text str, Align align = Align::Left) {
     auto style = type(16, true, align);
     style.ink = 4;
@@ -42,12 +61,12 @@ void value(Canvas &c, Box b, Text str, int size = 23, bool tabular = false,
     style.tabular = tabular;
     c.text(b, str, style);
 }
-void rule(Canvas &c, Box b) { c.fill({b.x, b.y, b.w, 1}, 7); }
-void vertical(Canvas &c, int x, int y, int h) { c.fill({x, y, 1, h}, 9); }
+constexpr uint8_t DividerInk = 7;
+void rule(Canvas &c, Box b) { c.fill({b.x, b.y, b.w, 1}, DividerInk); }
 void row(Canvas &c, int i, Text labelText, Text reading, int offset = 0) {
     const int y = Top + (i - offset) * Row;
     rule(c, span(0, 8, y, 1));
-    label(c, span(0, 3, y + 13, 28), labelText);
+    uiLabel(c, span(0, 3, y + 13, 28), labelText);
     value(c, span(3, 5, y + 9, 34), reading, 22, true, Align::Right);
 }
 void action(Canvas &c, Box b, Text str) {
@@ -75,12 +94,12 @@ Focus::Command primary(const Focus::View &view) {
 const char *focusLabel(Focus::Command command) {
     using Focus::Command;
     switch (command) {
-    case Command::Start: return u8"开始";
-    case Command::Pause: return u8"暂停";
-    case Command::Resume: return u8"继续";
-    case Command::Confirm: return u8"确认";
-    case Command::End: return u8"提前结束";
-    case Command::Skip: return u8"跳过休息";
+    case Command::Start: return u8"开始 / START";
+    case Command::Pause: return u8"暂停 / PAUSE";
+    case Command::Resume: return u8"继续 / RESUME";
+    case Command::Confirm: return u8"确认 / CONFIRM";
+    case Command::End: return u8"提前结束 / END";
+    case Command::Skip: return u8"跳过休息 / SKIP";
     default: return "";
     }
 }
@@ -94,46 +113,121 @@ Focus::Command secondary(const Focus::View &view) {
     return view.mode != Focus::Mode::Ready ? Command::End : Command::None;
 }
 
+void focusCaption(Canvas &c, Box box, Text text, Align align = Align::Left, int tracking = 0) {
+    auto style = uiType(15, false, align);
+    style.ink = 6;
+    style.spacing = tracking;
+    c.text(box, text, style);
+}
+void focusRing(Canvas &c, const Focus::View &view) {
+    constexpr int cx = 476, cy = 248, outer = 83, inner = 77;
+    const unsigned total = Focus::phaseMinutes(view.phase, view.preset);
+    const unsigned elapsed = view.mode == Focus::Mode::Ready ? 0 :
+        total - std::min(total, view.minutes);
+    constexpr double turn = 6.283185307179586;
+    const double angle = total ? turn * elapsed / total : 0;
+    const int ex = int(std::lround(std::sin(angle) * 1024));
+    const int ey = int(std::lround(-std::cos(angle) * 1024));
+    for (int y = -outer; y <= outer; ++y)
+        for (int x = -outer; x <= outer; ++x) {
+            const int distance = x*x + y*y;
+            if (distance < inner*inner || distance > outer*outer)
+                continue;
+            const bool clockwise = x * ey - y * ex >= 0;
+            const bool filled = elapsed && (elapsed == total ||
+                (elapsed * 2 <= total ? x >= 0 && clockwise : x >= 0 || clockwise));
+            c.pixel(cx + x, cy + y, filled ? 1 : 12);
+        }
+    const char *en = "READY", *zh = u8"待开始";
+    switch (view.mode) {
+    case Focus::Mode::Ready:
+        if (view.phase != Focus::Phase::Work) {
+            en = "REST";
+            zh = view.phase == Focus::Phase::LongRest ? u8"长休待开始" : u8"短休待开始";
+        }
+        break;
+    case Focus::Mode::Running:
+        en = view.phase == Focus::Phase::Work ? "FOCUS" : "REST";
+        zh = view.phase == Focus::Phase::Work ? u8"专注中" : u8"休息中";
+        break;
+    case Focus::Mode::Paused: en = "PAUSED"; zh = u8"已暂停"; break;
+    case Focus::Mode::Done: en = view.completed ? "DONE" : "ENDED"; zh = u8"等待确认"; break;
+    case Focus::Mode::Recovery: en = "RECOVERY"; zh = u8"计时中断"; break;
+    }
+    auto state = uiType(18, true, Align::Center);
+    state.spacing = 1;
+    c.text({cx - 67, cy - 22, 134, 28}, en, state);
+    auto detail = type(15, false, Align::Center);
+    detail.ink = 6;
+    c.text({cx - 67, cy + 8, 134, 24}, zh, detail);
+}
+void focusButton(Canvas &c, Box box, Focus::Command command, bool prominent) {
+    if (prominent)
+        c.fill(box, 1);
+    else
+        c.border(box, 6);
+    auto style = uiType(20, prominent, Align::Center);
+    style.ink = prominent ? 15 : 1;
+    c.text({box.x + 5, box.y + 16, box.w - 10, 32}, focusLabel(command), style);
+}
 void focusPage(Canvas &c, const Focus::View &view) {
-    constexpr const char *phases[] = {u8"专注", u8"短休", u8"长休"};
-    constexpr const char *modes[] = {u8"待开始", u8"进行中", u8"已暂停", u8"等待确认", u8"计时中断"};
-    rule(c, span(0, 8, Top + 27, 1));
-    vertical(c, span(5, 1, 0, 0).x - 8, 175, 276);
-    label(c, span(0, 4, 178, 28), phases[unsigned(view.phase)]);
-    char text[32];
-    std::snprintf(text, sizeof text, u8"%02u 分钟", view.minutes);
-    value(c, span(0, 5, 210, 65), text, 48, true);
-    label(c, span(0, 5, 279, 30), modes[unsigned(view.mode)]);
+    const char *sessions[] = {u8"FOCUS SESSION / 专注", u8"SHORT REST / 短休", u8"LONG REST / 长休"};
+    focusCaption(c, {32, 149, 335, 24}, sessions[unsigned(view.phase)], Align::Left, 1);
+    char reading[24];
+    std::snprintf(reading, sizeof reading, "%02u", view.minutes);
+    auto timer = uiType(166);
+    timer.face = &FocusNumbers166;
+    timer.tabular = true;
+    c.text({32, 174, 207, 149}, reading, timer);
+    focusCaption(c, {249, 280, 69, 25}, "MIN", Align::Left, 2);
+    focusRing(c, view);
+
     if (view.phase == Focus::Phase::Work && view.mode == Focus::Mode::Ready) {
         const unsigned minutes[] = {25, 45, 60, 90};
         for (unsigned i = 0; i < 4; ++i) {
-            std::snprintf(text, sizeof text, "%u", minutes[i]);
-            if (view.preset == minutes[i]) {
-                const Box box = FocusPresets[i];
-                c.fill(box, 0);
-                auto style = type(22, true, Align::Center);
-                style.ink = 15;
-                c.text({box.x, box.y + 15, box.w, 32}, text, style);
-            } else {
-                action(c, FocusPresets[i], text);
-            }
+            const Box box = FocusPresets[i];
+            const bool active = view.preset == minutes[i];
+            std::snprintf(reading, sizeof reading, "%u", minutes[i]);
+            auto style = uiType(23, active, Align::Center);
+            style.ink = active ? 1 : 6;
+            c.text({box.x, box.y + 18, box.w, 30}, reading, style);
+            if (active)
+                c.fill({box.x + box.w / 2 - 19, box.y + 46, 38, 2}, 1);
         }
     } else if (view.mode == Focus::Mode::Recovery) {
-        value(c, span(0, 5, 321, 32), u8"时间无法确认，可继续或结束", 22);
+        value(c, {32, 349, 590, 29}, u8"时间无法确认，可继续或结束", 20);
     }
-    label(c, span(5, 3, 184, 28), u8"今日累计专注");
-    std::snprintf(text, sizeof text, u8"%u 分钟", view.todayMinutes);
-    value(c, span(5, 3, 221, 44), view.dated ? text : "—", 34, true);
-    label(c, span(5, 3, 286, 28), u8"今日完成轮数");
-    std::snprintf(text, sizeof text, u8"%u 轮", view.rounds);
-    value(c, span(5, 3, 321, 45), view.dated ? text : "—", 34, true);
+    constexpr int statsX = 690;
+    focusCaption(c, {statsX, 149, 238, 24}, u8"TODAY / 今日", Align::Left, 2);
+    focusCaption(c, {statsX, 184, 238, 24}, u8"累计专注");
+    std::snprintf(reading, sizeof reading, "%u", view.todayMinutes);
+    auto total = uiType(56);
+    total.face = &TodayNumbers56;
+    total.tabular = true;
+    c.text({statsX, 202, 155, 67}, view.dated ? reading : "—", total);
+    if (view.dated)
+        focusCaption(c, {850, 240, 60, 23}, "MIN");
+    c.fill({statsX, 281, 238, 1}, 10);
+    focusCaption(c, {statsX, 294, 238, 24}, u8"完成轮数");
+    std::snprintf(reading, sizeof reading, "%02u", view.rounds);
+    uiNumber(c, {statsX, 317, 91, 45}, view.dated ? reading : "—", 34);
+    for (unsigned i = 0; view.dated && i < 4; ++i) {
+        const int cx = 802 + 30 * int(i);
+        for (int y = -8; y <= 8; ++y)
+            for (int x = -8; x <= 8; ++x) {
+                const int distance = x*x + y*y;
+                if (distance <= 64 && (i < view.rounds || distance > 43))
+                    c.pixel(cx + x, 338 + y, i < view.rounds ? 1 : 6);
+            }
+    }
+    c.fill({32, 388, 896, 1}, 10);
     if (view.storageError)
-        label(c, span(5, 3, 387, 26), u8"无法保存专注状态");
+        label(c, {statsX, 405, 238, 24}, u8"无法保存专注状态");
     if (!view.dated)
-        label(c, span(5, 3, 423, 26), u8"时钟不可用");
-    action(c, FocusPrimary, focusLabel(primary(view)));
+        label(c, {statsX, 431, 238, 24}, u8"时钟不可用");
+    focusButton(c, FocusPrimary, primary(view), true);
     if (secondary(view) != Focus::Command::None)
-        action(c, FocusSecondary, focusLabel(secondary(view)));
+        focusButton(c, FocusSecondary, secondary(view), false);
 }
 void artPanel(Canvas &c, Box b, const ImageView *asset) {
     if (!asset || asset->width <= 0 || asset->height <= 0) {
@@ -148,8 +242,8 @@ void artPanel(Canvas &c, Box b, const ImageView *asset) {
     c.image({b.x + (b.w - w) / 2, b.y + (b.h - h) / 2, w, h}, *asset,
              {0, 0, asset->width, asset->height});
 }
-void metric(Canvas &c, Box b, const char *name, int64_t count) {
-    char text[22] = "—";
+void formatMetric(char (&text)[22], int64_t count) {
+    std::snprintf(text, sizeof text, "%s", "—");
     if (count >= 0) {
         if (count < 1000000)
             std::snprintf(text, sizeof text, "%lld", (long long)count);
@@ -158,28 +252,48 @@ void metric(Canvas &c, Box b, const char *name, int64_t count) {
         else
             std::snprintf(text, sizeof text, "%.1fB", double(count) / 1000000000);
     }
-    label(c, b, name);
+}
+void metric(Canvas &c, Box b, const char *name, int64_t count) {
+    char text[22];
+    formatMetric(text, count);
+    uiLabel(c, b, name);
     Box reading{b.x, b.y + 23, b.w, 27};
     // A lossless compact unit is preferred for small counts, then adjust the
     // reading size locally to keep both the number and its unit visible.
-    auto compact = type(22);
+    auto compact = uiType(22);
     compact.tabular = true;
     while (compact.size > 15 && c.measure(text, compact) > reading.w)
         --compact.size;
     c.text(reading, text, compact);
 }
-void percentage(Canvas &c, Box b, double remaining, int preferredSize) {
+void overviewCaption(Canvas &c, Box box, Text text, Align align = Align::Left) {
+    auto style = uiType(15, false, align);
+    style.ink = 6;
+    c.text(box, text, style);
+}
+TextStyle overviewNumbers(const Typeface &face) {
+    auto style = uiType(face.em);
+    style.face = &face;
+    style.tabular = true;
+    return style;
+}
+void overviewMetric(Canvas &c, int x, int y, const char *name, int64_t count) {
+    char text[22];
+    formatMetric(text, count);
+    overviewCaption(c, {x, y, 153, 21}, name);
+    c.text({x, y + 21, 153, 32}, text, overviewNumbers(OverviewNumbers29));
+}
+void percentage(Canvas &c, Box b, double remaining, bool primary) {
     char reading[12] = "—";
     if (remaining >= 0 && remaining <= 100)
         std::snprintf(reading, sizeof reading, "%.1f%%", remaining);
-    auto style = type(preferredSize);
-    style.tabular = true;
-    while (style.size > 28 && c.measure(reading, style) > b.w)
-        --style.size;
+    auto style = overviewNumbers(primary ? OverviewNumbers70 : OverviewNumbers37);
+    if (primary && c.measure(reading, style) > b.w)
+        style = overviewNumbers(OverviewNumbers60);
     c.text(b, reading, style);
 }
 void chart(Canvas &c, Box b, const Usage &usage) {
-    label(c, b, u8"每日用量 / 7 日");
+    overviewCaption(c, b, u8"每日用量 / 7 日");
     int64_t peak = -1;
     for (const auto &entry : usage.daily)
         peak = std::max(peak, entry.tokens);
@@ -188,27 +302,23 @@ void chart(Canvas &c, Box b, const Usage &usage) {
         return;
     }
     const int baseline = b.y + b.h - 20, pitch = b.w / 7;
-    rule(c, {b.x, baseline, b.w, 1});
+    c.fill({b.x, baseline, b.w, 1}, 10);
     for (int i = 0; i < 7; ++i) {
         const auto &entry = usage.daily[i];
         const int x = b.x + i * pitch;
         const int h = entry.tokens > 0
             ? std::max(1, int(double(entry.tokens) / double(peak) * (b.h - 44))) : 0;
-        if (h > 0) {
-            c.fill({x + 12, baseline - h, 12, h}, i == 6 ? 0 : 6);
-            if (i == 6)
-                c.border({x + 10, baseline - h - 2, 16, h + 4}, 1);
-        }
+        if (h > 0)
+            c.fill({x + (pitch - 22) / 2, baseline - h, 22, h}, i == 6 ? 0 : 4);
         Text date = entry.date && std::strlen(entry.date) == 10 ? Text(entry.date + 8, 2) : Text();
-        value(c, {x, baseline + 3, pitch, 17}, entry.tokens < 0 ? Text("—") : date,
+        value(c, {x, baseline + 5, pitch, 17}, date ? date : Text("—"),
               13, true, Align::Center);
     }
 }
 void resetPanel(Canvas &c, Box b, const ResetReading &reset) {
-    rule(c, b);
-    const int split = 145;
-    label(c, {b.x, b.y + 7, split, 23}, "NEXT RESET");
-    label(c, {b.x + split, b.y + 7, b.w - split, 23}, "RESETS IN");
+    const int split = 144;
+    overviewCaption(c, {b.x, b.y, split, 21}, "NEXT RESET");
+    overviewCaption(c, {b.x + split, b.y, b.w - split, 21}, "RESETS IN");
     char local[12] = "--:--", remaining[32] = "--";
     if (reset.localMinute >= 0) {
         std::snprintf(local, sizeof local, "%02d:%02d", reset.localMinute / 60, reset.localMinute % 60);
@@ -218,51 +328,45 @@ void resetPanel(Canvas &c, Box b, const ResetReading &reset) {
             std::snprintf(remaining, sizeof remaining, "%02lldH %02lldM",
                           (long long)(reset.remainingMinutes / 60), (long long)(reset.remainingMinutes % 60));
     }
-    value(c, {b.x, b.y + 29, split, 35}, local, 26, true);
-    value(c, {b.x + split, b.y + 29, b.w - split, 35}, remaining, 24, true);
+    uiNumber(c, {b.x, b.y + 22, split, 32}, local, 26);
+    uiNumber(c, {b.x + split, b.y + 22, b.w - split, 32}, remaining, 22);
     const char *status = reset.localMinute < 0 ? "UNAVAILABLE" : reset.cached ? "UTC+8 / CACHED" : "UTC+8";
-    value(c, {b.x, b.y + 64, split, 22}, status, 14);
+    overviewCaption(c, {b.x, b.y + 53, split, 20}, status);
     if (reset.remainingMinutes == 0)
-        value(c, {b.x + split, b.y + 64, b.w - split, 22}, "WAITING FOR SYNC", 14);
+        overviewCaption(c, {b.x + split, b.y + 53, b.w - split, 20}, "WAITING FOR SYNC");
 }
 void overview(Canvas &c, const ProductData &d) {
     const auto &u = d.usage;
-    label(c, span(0, 2, Top, 24), u8"5 小时额度剩余");
-    percentage(c, span(0, 2, Top + 22, 77), u.fiveHour, 72);
-    rule(c, span(0, 2, Top + 102, 1));
-    label(c, span(0, 2, Top + 117, 24), u8"每周额度剩余");
-    percentage(c, span(0, 2, Top + 140, 50), u.weekly, 37);
+    constexpr int usageX = 300, usageRight = 470;
+    overviewCaption(c, {32, 141, 205, 23}, u8"5 小时额度剩余");
+    percentage(c, {32, 166, 205, 70}, u.fiveHour, true);
+    overviewCaption(c, {32, 249, 205, 23}, u8"每周额度剩余");
+    percentage(c, {32, 271, 205, 41}, u.weekly, false);
     if (u.weekly >= 0 && u.weekly <= 100) {
-        Box bar = span(0, 2, Top + 190, 8);
-        c.border(bar, 6);
-        c.fill({bar.x + 2, bar.y + 2, int((bar.w - 4) * u.weekly / 100), 4}, 2);
+        constexpr Box bar{32, 326, 205, 5};
+        c.fill(bar, 12);
+        c.fill({bar.x, bar.y, int(bar.w * u.weekly / 100), bar.h}, 3);
     }
-    label(c, span(0, 2, Top + 205, 23), d.quotaQuality ? d.quotaQuality : "no_data");
+    overviewCaption(c, {32, 341, 67, 20}, d.quotaQuality ? d.quotaQuality : "no_data");
     if (d.quotaStamp)
-        value(c, span(0, 2, Top + 226, 22), d.quotaStamp, 13, true);
-    vertical(c, span(2, 1, 0, 0).x - 8, Top, 237);
-    label(c, span(2, 3, Top, 24), u8"CODEX 用量 / TOKEN");
-    metric(c, span(2, 1, Top + 27, 48), u8"昨日", u.yesterday);
+        overviewCaption(c, {102, 341, 135, 20}, d.quotaStamp);
+    c.text({usageX, 140, 323, 24}, u8"CODEX 用量 / TOKEN", uiType(18, true));
+    overviewMetric(c, usageX, 174, u8"昨日", u.yesterday);
     const bool local = u.today < 0 && d.localTodayTokens >= 0;
-    metric(c, span(3, 2, Top + 27, 48), local ? u8"今日 · 本机 / UTC" : u8"今日",
+    overviewMetric(c, usageRight, 174, local ? u8"今日 · 本机 / UTC" : u8"今日 / UTC",
            local ? d.localTodayTokens : u.today);
-    rule(c, span(2, 3, Top + 83, 1));
-    metric(c, span(2, 1, Top + 91, 48), u8"近 7 日", u.sevenDays);
-    metric(c, span(3, 2, Top + 91, 48), u8"累计用量", u.lifetime);
-    rule(c, span(2, 3, Top + 146, 1));
-    chart(c, span(2, 3, Top + 153, 82), u);
-    vertical(c, span(5, 1, 0, 0).x - 8, Top, Body.h);
-    constexpr int resetHeight = 88;
-    artPanel(c, span(5, 3, Top, Body.h - resetHeight - Gap),
+    overviewMetric(c, usageX, 235, u8"近 7 日", u.sevenDays);
+    overviewMetric(c, usageRight, 235, u8"累计用量", u.lifetime);
+    chart(c, {usageX, 298, 323, 91}, u);
+    artPanel(c, {662, 88, 253, 293},
              d.art ? d.art->portraitAt(d.portraitIndex) : nullptr);
-    resetPanel(c, span(5, 3, Bottom - resetHeight, resetHeight), d.nextReset);
-    rule(c, span(0, 5, Top + 247, 1));
-    label(c, span(0, 2, Top + 255, 22), u8"最新 Codex 消息");
-    value(c, span(0, 5, Top + 279, 30),
-          d.messageCount ? d.messages[0].summary : Text(u8"暂无消息"), 21);
-    rule(c, span(0, 5, Top + 316, 1));
-    label(c, span(0, 1, Top + 325, 22), u8"正在播放");
-    value(c, span(1, 4, Top + 322, 28), orText(d.music.title, u8"暂无音乐来源"), 21);
+    c.fill({32, 403, 896, 1}, 10);
+    resetPanel(c, {662, 413, 266, 73}, d.nextReset);
+    overviewCaption(c, {32, 413, 342, 21}, u8"最新 Codex 消息");
+    value(c, {32, 436, 342, 34},
+          d.messageCount ? d.messages[0].summary : Text(u8"暂无消息"), 20);
+    overviewCaption(c, {391, 413, 248, 21}, u8"正在播放");
+    heading(c, {391, 436, 248, 34}, orText(d.music.title, u8"暂无音乐来源"), 20);
 }
 constexpr Box DetailBody = span(0, 8, Top + 108, Bottom - Top - 108);
 TextStyle detailStyle() {
@@ -277,21 +381,21 @@ void eventTime(Canvas &c, Box b, Text stamp) {
     if (stamp.size < sizeof raw)
         std::memcpy(raw, stamp.data, stamp.size);
     Sync::beijingTime(raw, time);
-    value(c, b, time, 16, true);
+    uiNumber(c, b, time, 16);
 }
 void feed(Canvas &c, const Navigation &n, const ProductData &d) {
     if (d.messages && n.detail >= 0 && n.detail < d.messageCount) {
         const auto &m = d.messages[n.detail];
-        label(c, span(0, 2, Top + 2, 25), m.status);
+        uiLabel(c, span(0, 2, Top + 2, 25), m.status);
         eventTime(c, span(2, 2, Top + 1, 27), m.occurredAt);
         action(c, back, u8"返回列表");
-        value(c, span(0, 6, Top + 35, 44), m.task, 27);
+        heading(c, span(0, 6, Top + 35, 44), m.task, 27);
         rule(c, span(0, 8, Top + 91, 1));
         c.text(DetailBody, orText(m.detail, m.summary), detailStyle(), n.scroll);
         return;
     }
-    label(c, span(0, 2, Top, 24), u8"当前任务");
-    value(c, span(0, 8, Top + 24, 40), orText(d.currentTask, u8"暂无任务"), 27);
+    uiLabel(c, span(0, 2, Top, 24), u8"当前任务");
+    heading(c, span(0, 8, Top + 24, 40), orText(d.currentTask, u8"暂无任务"), 27);
     if (!d.messages || !d.messageCount) {
         rule(c, span(0, 8, ListY, 1));
         value(c, span(0, 8, ListY + 30, 45), u8"暂无 Codex 消息", 30);
@@ -303,37 +407,83 @@ void feed(Canvas &c, const Navigation &n, const ProductData &d) {
         const int y = ListY + i * ListRow;
         rule(c, span(0, 8, y, 1));
         eventTime(c, span(0, 2, y + 8, 24), m.occurredAt);
-        label(c, span(0, 2, y + 34, 23), m.status);
-        c.text(span(2, 6, y + 4, 31), m.task, type(23, true));
+        uiLabel(c, span(0, 2, y + 34, 23), m.status);
+        c.text(span(2, 6, y + 4, 31), m.task, uiType(23, true));
         value(c, span(2, 6, y + 35, 25), m.summary, 18);
     }
 }
-void music(Canvas &c, const Music &m) {
-    const int x = Margin, y = Top + 12, side = 270, mid = side / 2;
-    c.border({x, y, side, side}, 5);
-    c.line(x, y + mid, x + side - 1, y + mid, 9);
-    c.line(x + mid, y, x + mid, y + side - 1, 9);
-    // Reference record motif, rasterized using a short polygon per circle.
-    for (int radius : {88, 20, 4}) {
-        const int dx[] = {100, 92, 71, 38, 0, -38, -71, -92, -100, -92, -71, -38, 0, 38, 71, 92};
-        for (int i = 0; i < 16; ++i) {
-            int a = (i + 1) % 16;
-            c.line(x + mid + dx[i] * radius / 100, y + mid + dx[(i + 12) % 16] * radius / 100,
-                   x + mid + dx[a] * radius / 100, y + mid + dx[(a + 12) % 16] * radius / 100, 3);
+void vinyl(Canvas &c) {
+    constexpr int cx = 194, cy = 307, radius = 151;
+    for (int y = -radius; y <= radius; ++y) {
+        int groove = 60;
+        for (int x = 0; x <= radius; ++x) {
+            const int distance = x * x + y * y;
+            if (distance > radius * radius)
+                break;
+            uint8_t ink = 2;
+            if (distance <= 56 * 56) {
+                ink = distance <= 5 * 5 ? 2 : distance <= 53 * 53 ? 13 : 10;
+            } else if (distance < 148 * 148 && distance >= 59 * 59) {
+                while (distance >= (groove + 4) * (groove + 4))
+                    groove += 4;
+                ink = distance >= groove * groove && distance < (groove + 1) * (groove + 1) ? 5 : 2;
+            }
+            c.pixel(cx + x, cy + y, ink);
+            if (x)
+                c.pixel(cx - x, cy + y, ink);
         }
     }
-    label(c, span(3, 5, Top, 25), u8"当前曲目");
-    auto titleStyle = type(32, true);
+    auto imprint = uiType(12, false, Align::Center);
+    imprint.ink = 3;
+    imprint.spacing = 2;
+    c.text({cx - 48, cy - 28, 96, 19}, "NIVEA", imprint);
+}
+Text musicSource(Text source) {
+    if (source.size > 4) {
+        const char *end = source.data + source.size;
+        if (end[-4] == '.' && (end[-3] == 'e' || end[-3] == 'E') &&
+            (end[-2] == 'x' || end[-2] == 'X') && (end[-1] == 'e' || end[-1] == 'E'))
+            source.size -= 4;
+    }
+    if (source.size == 7 && std::equal(source.data, source.data + source.size, "spotify",
+        [](char actual, char lower) { return actual == lower || actual == lower - 'a' + 'A'; }))
+        return "Spotify";
+    return orText(source, u8"未连接");
+}
+void music(Canvas &c, const Music &m) {
+    vinyl(c);
+    constexpr int x = 403, width = 525;
+    overviewCaption(c, {x, 163, width, 24}, u8"当前曲目 / NOW PLAYING");
+    c.fill({x, 197, 43, 2}, 3);
+    const Text title = orText(m.title, u8"暂无音乐来源");
+    auto titleStyle = uiType(46, true);
+    titleStyle.lineHeight = 52;
     titleStyle.wrap = true;
-    c.text(span(3, 5, Top + 32, 80), orText(m.title, u8"暂无音乐来源"), titleStyle);
-    auto artistStyle = type(22);
-    artistStyle.wrap = true;
-    c.text(span(3, 5, Top + 120, 56), orText(m.artist, u8"暂无歌手信息"), artistStyle);
-    rule(c, span(3, 5, Top + 200, 1));
-    label(c, span(3, 2, Top + 220, 22), u8"播放状态");
-    value(c, span(5, 3, Top + 214, 33), orText(m.playback, u8"未知"), 22, false, Align::Right);
-    label(c, span(3, 2, Top + 273, 22), u8"来源");
-    value(c, span(5, 3, Top + 267, 33), orText(m.source, u8"未连接"), 22, false, Align::Right);
+    c.text({x, 216, width, 104}, title, titleStyle);
+    const int titleLines = std::min(2, Canvas::lineCount(title, width, titleStyle));
+    value(c, {x, 216 + titleLines * 52 + 4, width, 35},
+          orText(m.artist, u8"暂无歌手信息"), 25);
+    c.fill({x, 368, width, 1}, 10);
+    overviewCaption(c, {x, 384, 258, 22}, u8"播放状态 / STATUS");
+    overviewCaption(c, {720, 384, 208, 22}, u8"来源 / SOURCE");
+    const char *state = m.playback ? m.playback : "";
+    Text playback = *state ? Text(state) : Text(u8"未知");
+    int textX = x;
+    if (std::strcmp(state, "playing") == 0) {
+        playback = "Playing";
+        for (int i = 0; i < 11; ++i)
+            c.line(x + i, 419 + i / 2, x + i, 430 - i / 2, 3);
+        textX += 23;
+    } else if (std::strcmp(state, "paused") == 0) {
+        playback = "Paused";
+        c.fill({x, 419, 3, 12}, 3);
+        c.fill({x + 7, 419, 3, 12}, 3);
+        textX += 23;
+    } else if (std::strcmp(state, "stopped") == 0) {
+        playback = "Stopped";
+    }
+    value(c, {textX, 412, 258 - (textX - x), 34}, playback, 22);
+    value(c, {720, 412, 208, 34}, musicSource(m.source), 22);
 }
 void clockText(const RtcReading &r, char *out, size_t n) {
     if (r.valid)
@@ -342,125 +492,218 @@ void clockText(const RtcReading &r, char *out, size_t n) {
         std::snprintf(out, n, "--:--");
 }
 const char *weatherCondition(const char *code) {
-    if (!code)
-        return u8"天气状况未知";
     const char *codes[] = {"clear", "partly_cloudy", "cloudy", "rain", "showers",
-                           "snow", "fog", "thunderstorm"};
-    const char *names[] = {u8"晴", u8"局部多云", u8"阴", u8"雨", u8"阵雨",
-                           u8"雪", u8"雾", u8"雷雨"};
-    for (unsigned i = 0; i < sizeof codes / sizeof *codes; ++i)
+                           "snow", "fog", "thunderstorm", "windy", "clear_night"};
+    const char *names[] = {u8"晴 / CLEAR", u8"少云 / PARTLY CLOUDY", u8"阴 / CLOUDY",
+                           u8"雨 / RAIN", u8"阵雨 / SHOWERS", u8"雪 / SNOW",
+                           u8"雾 / FOG", u8"雷雨 / THUNDERSTORM", u8"大风 / WIND", u8"晴夜 / CLEAR NIGHT"};
+    for (unsigned i = 0; code && i < sizeof codes / sizeof *codes; ++i)
         if (std::strcmp(code, codes[i]) == 0)
             return names[i];
     return u8"天气状况未知";
 }
-void weatherIcon(Canvas &c, int x, int y, const char *code) {
-    const bool clear = code && std::strcmp(code, "clear") == 0;
-    const bool partly = code && std::strcmp(code, "partly_cloudy") == 0;
-    if (!code || std::strcmp(code, "unknown") == 0) {
-        c.line(x+6, y+12, x+21, y+12);
+
+struct WeatherPoint { int x, y; };
+void weatherIcon(Canvas &c, int x, int y, int size, const char *code) {
+    const auto is = [&](const char *name) { return code && std::strcmp(code, name) == 0; };
+    const auto line = [&](int ax, int ay, int bx, int by) {
+        const int x1 = x + (ax * size + 50) / 100, y1 = y + (ay * size + 50) / 100;
+        const int x2 = x + (bx * size + 50) / 100, y2 = y + (by * size + 50) / 100;
+        const int thick = size >= 100 ? 3 : 2;
+        for (int i = 0; i < thick; ++i) {
+            const int offset = i - thick / 2;
+            c.line(x1 + offset, y1, x2 + offset, y2, 3);
+            c.line(x1, y1 + offset, x2, y2 + offset, 3);
+        }
+    };
+    const auto path = [&](const WeatherPoint *points, size_t count) {
+        for (size_t i = 1; i < count; ++i)
+            line(points[i-1].x, points[i-1].y, points[i].x, points[i].y);
+    };
+    const auto sun = [&](int cx, int cy, int radius) {
+        constexpr WeatherPoint circle[] = {{100,0},{92,38},{71,71},{38,92},{0,100},
+            {-38,92},{-71,71},{-92,38},{-100,0},{-92,-38},{-71,-71},{-38,-92},{0,-100},
+            {38,-92},{71,-71},{92,-38},{100,0}};
+        for (int i = 0; i < 16; ++i) {
+            const auto a = circle[i], b = circle[i+1];
+            line(cx + a.x * radius / 100, cy + a.y * radius / 100,
+                 cx + b.x * radius / 100, cy + b.y * radius / 100);
+            if (i % 2 == 0 && (radius > 15 || i < 4 || i > 8))
+                line(cx + a.x * (radius+5) / 100, cy + a.y * (radius+5) / 100,
+                     cx + a.x * (radius+13) / 100, cy + a.y * (radius+13) / 100);
+        }
+    };
+    if (is("clear")) {
+        sun(50, 49, 23);
         return;
     }
-    if (clear || partly) {
-        const int cx = x + 11, cy = y + 9;
-        c.border({cx-4, cy-4, 9, 9}, 0);
-        c.line(cx-9, cy, cx-6, cy); c.line(cx+6, cy, cx+9, cy);
-        c.line(cx, cy-8, cx, cy-6); c.line(cx, cy+6, cx, cy+8);
-        if (clear) return;
+    if (is("fog")) {
+        line(17,30,72,30); line(10,43,88,43);
+        line(24,57,94,57); line(13,70,68,70);
+        return;
     }
-    c.line(x+1,y+17,x+5,y+12); c.line(x+5,y+12,x+10,y+12);
-    c.line(x+10,y+12,x+14,y+7); c.line(x+14,y+7,x+20,y+7);
-    c.line(x+20,y+7,x+24,y+12); c.line(x+24,y+12,x+27,y+12);
-    c.line(x+27,y+12,x+29,y+16); c.line(x+29,y+16,x+26,y+19);
-    c.line(x+26,y+19,x+3,y+19); c.line(x+3,y+19,x+1,y+17);
-    if (!std::strcmp(code, "fog")) {
-        c.line(x+5,y+23,x+26,y+23); c.line(x+8,y+26,x+23,y+26);
-    } else if (!std::strcmp(code, "thunderstorm")) {
-        c.line(x+17,y+20,x+12,y+23); c.line(x+12,y+23,x+17,y+23);
-        c.line(x+17,y+23,x+13,y+28);
-    } else if (!std::strcmp(code, "snow")) {
-        for (int k = 8; k <= 24; k += 8) {
-            c.line(x+k-2,y+24,x+k+2,y+24); c.line(x+k,y+22,x+k,y+26);
+    if (is("windy")) {
+        constexpr WeatherPoint upper[] = {{12,35},{65,35},{75,31},{79,24},{77,18},{71,15},{65,18}};
+        constexpr WeatherPoint middle[] = {{8,51},{81,51},{89,47},{93,40},{90,34},{84,32}};
+        constexpr WeatherPoint lower[] = {{20,67},{62,67},{70,71},{73,78},{69,84},{62,86}};
+        path(upper, sizeof upper / sizeof *upper);
+        path(middle, sizeof middle / sizeof *middle);
+        path(lower, sizeof lower / sizeof *lower);
+        return;
+    }
+    if (is("clear_night")) {
+        constexpr WeatherPoint moon[] = {{59,12},{45,13},{32,18},{22,28},{16,42},{15,56},
+            {19,70},{29,82},{42,89},{57,91},{70,88},{82,81},{88,73},{74,72},{62,67},
+            {53,58},{47,47},{45,35},{49,23},{59,12}};
+        path(moon, sizeof moon / sizeof *moon);
+        return;
+    }
+    const bool partly = is("partly_cloudy"), rain = is("rain") || is("showers");
+    const bool snow = is("snow"), thunder = is("thunderstorm");
+    if (!(partly || rain || snow || thunder || is("cloudy"))) {
+        line(37,50,63,50);
+        return;
+    }
+    if (partly)
+        sun(30, 32, 13);
+    constexpr WeatherPoint cloud[] = {{22,63},{16,61},{11,56},{9,49},{10,42},{14,36},
+        {20,32},{26,31},{28,24},{33,18},{40,14},{48,13},{56,15},{63,20},{69,28},
+        {76,27},{83,29},{89,34},{93,41},{95,49},{94,55},{90,60},{83,63},{22,63}};
+    // Offsetting the cloud on partly cloudy days exposes the sun above it.
+    if (partly) {
+        WeatherPoint shifted[sizeof cloud / sizeof *cloud];
+        for (size_t i = 0; i < sizeof cloud / sizeof *cloud; ++i)
+            shifted[i] = {22 + cloud[i].x * 3 / 4, 22 + cloud[i].y * 3 / 4};
+        const Box mask{ x + size * 30 / 100, y + size * 32 / 100, size * 23 / 100, size * 21 / 100 };
+        c.fill(mask, 15);
+        path(shifted, sizeof shifted / sizeof *shifted);
+    } else {
+        path(cloud, sizeof cloud / sizeof *cloud);
+    }
+    if (rain || snow) {
+        for (int column = 0; column < 3; ++column) {
+            const int px = 29 + column * 22, py = column == 1 ? 88 : 78;
+            if (rain) {
+                line(px + 3, py - 4, px - 3, py + 6);
+            } else {
+                line(px - 6, py, px + 6, py);
+                line(px - 3, py - 5, px + 3, py + 5);
+                line(px + 3, py - 5, px - 3, py + 5);
+            }
         }
-    } else if (!std::strcmp(code, "rain") || !std::strcmp(code, "showers")) {
-        for (int k = 8; k <= 24; k += 8)
-            c.line(x+k,y+22,x+k-2,y+27);
+    } else if (thunder) {
+        line(57,67,44,81); line(44,81,57,81); line(57,81,47,94);
     }
+}
+
+// Today formats the existing projection strings for display. Their producer
+// and the protocol payload continue to serve the same fields.
+void weatherReading(char (&out)[24], const char *text, const char *marker, const char *unit) {
+    const char *start = text ? (marker[0] ? std::strstr(text, marker) : text) : nullptr;
+    if (start) {
+        start += std::strlen(marker);
+        while (*start == ' ') ++start;
+        size_t length = std::strspn(start, "+-0123456789.");
+        if (length && std::strcspn(start, "0123456789") < length) {
+            std::snprintf(out, sizeof out, "%.*s%s", int(std::min<size_t>(length, 12)), start, unit);
+            return;
+        }
+    }
+    std::snprintf(out, sizeof out, "%s", "—");
+}
+void todayNumber(Canvas &c, Box box, Text text) {
+    auto style = overviewNumbers(TodayNumbers70);
+    if (c.measure(text, style) > box.w)
+        style = overviewNumbers(TodayNumbers56);
+    c.text(box, text, style);
 }
 void today(Canvas &c, const Navigation &n, const ProductData &d) {
     const auto localDate = Services::localDate(d.rtc);
-    label(c, span(0, 3, Top, 24), u8"本地时间");
+    overviewCaption(c, {32, 135, 268, 23}, u8"本地时间 / LOCAL TIME");
     if (localDate.year) {
-        constexpr const char *weekdays[] = {u8"星期一", u8"星期二", u8"星期三", u8"星期四",
-                                            u8"星期五", u8"星期六", u8"星期日"};
-        char time[16], date[40];
+        constexpr const char *weekdays[] = {u8"星期一 / MONDAY", u8"星期二 / TUESDAY",
+            u8"星期三 / WEDNESDAY", u8"星期四 / THURSDAY", u8"星期五 / FRIDAY",
+            u8"星期六 / SATURDAY", u8"星期日 / SUNDAY"};
+        char time[16], date[16];
         clockText(d.rtc, time, sizeof time);
-        std::snprintf(date, sizeof date, "%04d-%02d-%02d  %s", localDate.year, localDate.month,
-                      localDate.day, weekdays[int(Gregorian::weekday(localDate))]);
-        value(c, span(0, 3, Top + 24, 28), date, 20, true);
-        value(c, span(0, 3, Top + 47, 64), time, 52, true);
+        std::snprintf(date, sizeof date, "%04d.%02d.%02d", localDate.year, localDate.month, localDate.day);
+        todayNumber(c, {32, 157, 268, 69}, time);
+        uiNumber(c, {32, 229, 268, 25}, date, 19);
+        overviewCaption(c, {32, 255, 268, 22}, weekdays[int(Gregorian::weekday(localDate))]);
     } else {
-        value(c, span(0, 3, Top + 30, 33), u8"时钟不可用", 23);
+        value(c, {32, 175, 262, 35}, u8"时钟不可用", 23);
     }
-    vertical(c, span(3, 1, 0, 0).x - 9, Top, 126);
-    label(c, span(3, 5, Top, 24), u8"室外天气");
     if (d.weatherPlace) {
-        value(c, span(3, 3, Top + 25, 28), d.weatherPlace, 21);
-        value(c, span(3, 2, Top + 54, 39), d.weather, 30, true);
-        const int x = span(3, 1, 0, 0).x;
-        weatherIcon(c, x + 132, Top + 58, d.weatherCondition);
-        label(c, {x + 168, Top + 58, 146, 30}, weatherCondition(d.weatherCondition));
-        label(c, span(3, 5, Top + 104, 23), d.weatherStamp);
-        value(c, span(6, 2, Top + 27, 22), d.weatherMetrics[0], 12);
-        value(c, span(6, 2, Top + 53, 22), d.weatherMetrics[1], 12);
+        overviewCaption(c, {318, 135, 370, 22}, d.weatherPlace);
+        char reading[24];
+        weatherReading(reading, d.weather, "", u8"°C");
+        todayNumber(c, {318, 157, 246, 69}, reading);
+        heading(c, {318, 229, 250, 25}, weatherCondition(d.weatherCondition), 19);
+        char high[24], low[24], range[68];
+        weatherReading(high, d.weatherMetrics[1], u8"最高", u8"°");
+        weatherReading(low, d.weatherMetrics[1], u8"最低", u8"°");
+        std::snprintf(range, sizeof range, u8"最高 %s    最低 %s", high, low);
+        overviewCaption(c, {318, 255, 250, 22}, range);
+        weatherIcon(c, 564, 151, 124, d.weatherCondition);
+        constexpr const char *captions[] = {u8"体感温度", u8"相对湿度", u8"风速", u8"降水概率"};
+        constexpr const char *markers[] = {u8"体感", u8"湿度", u8"风速", u8"降水"};
+        constexpr const char *units[] = {u8"°C", "%", " km/h", "%"};
+        for (int i = 0; i < 4; ++i) {
+            const int x = 712 + 111 * (i % 2), y = 135 + 63 * (i / 2);
+            overviewCaption(c, {x, y, 105, 21}, captions[i]);
+            weatherReading(reading, d.weatherMetrics[i == 3], markers[i], units[i]);
+            uiNumber(c, {x, y + 21, 105, 34}, reading, 23);
+        }
     } else {
-        value(c, span(3, 5, Top + 40, 34), orText(d.weather, u8"天气来源未接入"), 22);
+        overviewCaption(c, {318, 135, 370, 22}, u8"室外天气");
+        value(c, {318, 175, 610, 35}, orText(d.weather, u8"天气来源未接入"), 22);
     }
-    rule(c, span(0, 8, 262, 1));
-    label(c, span(0, 8, 268, 24), u8"未来五日");
+    c.fill({32, 287, 896, 1}, 10);
+    c.text({32, 297, 896, 25}, u8"未来五日 / FORECAST", uiType(17, true));
     if (!d.forecastCount)
-        value(c, span(0, 8, 301, 26), u8"暂无预报", 18);
-    for (int i = 0; i < d.forecastCount; ++i) {
+        value(c, {32, 345, 896, 28}, u8"暂无预报", 18);
+    for (int i = 0; i < d.forecastCount && i < 5; ++i) {
         const auto &day = d.forecast[i];
-        const int x = Margin + 181 * i;
-        if (i) vertical(c, x - 9, 294, 64);
-        value(c, {x, 293, 81, 23}, day.date, 17, true);
-        weatherIcon(c, x + 96, 292, day.code);
-        label(c, {x, 317, 163, 22}, day.description);
-        value(c, {x, 340, 95, 21}, day.range, 15, true);
-        value(c, {x + 98, 340, 65, 21}, day.rain, 14, true);
+        const int x = Margin + 180 * i;
+        overviewCaption(c, {x, 325, 164, 21}, day.date);
+        weatherIcon(c, x, 343, 53, day.code);
+        char high[24], low[24];
+        weatherReading(high, day.range, "", u8"°");
+        weatherReading(low, day.range, "/", u8"°");
+        uiNumber(c, {x + 58, 346, 56, 28}, high, 21);
+        auto lowStyle = uiType(21);
+        lowStyle.tabular = true;
+        lowStyle.ink = 6;
+        c.text({x + 116, 346, 58, 28}, low, lowStyle);
+        overviewCaption(c, {x + 58, 375, 117, 22}, day.rain);
     }
-    rule(c, span(0, 8, 366, 1));
-    label(c, span(0, 1, 369, 24), u8"今日日程");
-    if (d.agendaNotice && d.eventCount)
-        label(c, span(2, 1, 369, 24), d.agendaNotice);
+    c.fill({32, 410, 896, 1}, 10);
+    overviewCaption(c, {32, 417, 264, 22}, u8"今日日程 / NEXT EVENT");
     if (localDate.year && d.nextAgenda) {
-        label(c, span(3, 1, 369, 24), u8"下一项");
-        value(c, span(4, 1, 369, 24), d.nextAgendaTime, 16, true);
-        value(c, span(5, 3, 369, 24), d.nextAgenda, 17);
+        uiNumber(c, {302, 417, 114, 22}, d.nextAgendaTime, 16);
+        heading(c, {416, 416, d.eventCount ? 264 : 512, 24}, d.nextAgenda, 18);
     }
     if (!d.eventCount) {
-        value(c, span(0, 8, AgendaY + 14, 32), orText(d.agenda, u8"日历来源未接入"), 22);
+        value(c, {32, 448, 896, 33}, orText(d.agenda, u8"日历来源未接入"), 22);
         return;
     }
     char count[40];
     std::snprintf(count, sizeof count, "%02d–%02d / %02d", n.scroll + 1,
                   std::min(n.scroll + VisibleAgenda, d.eventCount), d.eventCount);
-    value(c, span(1, 1, 369, 24), count, 16, true);
+    uiNumber(c, {802, 419, 126, 22}, count, 14, Align::Right);
+    if (d.agendaNotice)
+        overviewCaption(c, {690, 419, 105, 22}, d.agendaNotice, Align::Right);
     for (int i = 0; i < VisibleAgenda && i + n.scroll < d.eventCount; ++i) {
         const auto &item = d.events[i + n.scroll];
-        const int y = AgendaY + i * AgendaRow;
-        rule(c, span(0, 8, y, 1));
+        const int y = 444 + i * 20;
         char start[16];
         Text when(item.minute == -1 ? u8"全天" : u8"跨日");
         if (item.minute >= 0) {
             std::snprintf(start, sizeof start, "%02d:%02d", item.minute / 60, item.minute % 60);
             when = start;
         }
-        value(c, span(0, 1, y + 7, 28), when, 18, true);
-        auto eventStyle = type(17);
-        eventStyle.lineHeight = 19;
-        eventStyle.wrap = true;
-        c.text(span(1, 7, y + 1, 42), item.title, eventStyle);
+        uiNumber(c, {32, y, 91, 24}, when, 16);
+        heading(c, {132, y, 796, 24}, item.title, 17);
     }
 }
 void life(Canvas &c, const Navigation &n, const ProductData &d) {
@@ -546,9 +789,9 @@ void systemPage(Canvas &c, const Navigation &n, const ProductData &d) {
 }
 void githubPage(Canvas &c, const Navigation &n, const ProductData &d) {
     const auto &gh = d.github;
-    label(c, span(0, 3, Top, 23), orText(gh.account, "GITHUB REST"));
+    uiLabel(c, span(0, 3, Top, 23), orText(gh.account, "GITHUB REST"));
     if (n.detail < 0)
-        label(c, span(5, 3, Top, 23), d.githubCache, Align::Right);
+        uiLabel(c, span(5, 3, Top, 23), d.githubCache, Align::Right);
     if (strcmp(gh.state, "ready")) {
         const char *state = !strcmp(gh.state, "unconfigured") ? "GitHub is not configured" :
             !strcmp(gh.state, "auth_failed") ? "GitHub authorization failed" :
@@ -558,7 +801,7 @@ void githubPage(Canvas &c, const Navigation &n, const ProductData &d) {
     if (n.detail >= 0 && n.detail < gh.count) {
         const auto &repo = gh.rows[n.detail];
         action(c, back, u8"返回");
-        value(c, span(0, 6, Top + 55, 37), repo.id, 26);
+        heading(c, span(0, 6, Top + 55, 37), repo.id, 26);
         label(c, span(0, 2, Top + 98, 23), orText(repo.language, "--"));
         eventTime(c, span(2, 2, Top + 98, 23), repo.activityAt);
         metric(c, span(4, 1, Top + 98, 24), "STARS", repo.stars);
@@ -566,9 +809,9 @@ void githubPage(Canvas &c, const Navigation &n, const ProductData &d) {
         auto style = detailStyle();
         style.ellipsize = true;
         c.text(span(0, 8, Top + 154, 82), orText(repo.description, "No description"), style);
-        label(c, span(0, 2, Top + 246, 24), "LATEST COMMIT");
+        uiLabel(c, span(0, 2, Top + 246, 24), "LATEST COMMIT");
         value(c, span(2, 6, Top + 245, 26), orText(repo.commit, "--"), 20);
-        label(c, span(0, 2, Top + 281, 24), "LATEST RELEASE");
+        uiLabel(c, span(0, 2, Top + 281, 24), "LATEST RELEASE");
         value(c, span(2, 6, Top + 280, 26), orText(repo.release, "--"), 20);
         return;
     }
@@ -588,7 +831,7 @@ void githubPage(Canvas &c, const Navigation &n, const ProductData &d) {
         const auto &repo = gh.rows[n.scroll + i];
         const int y = ListY + i * ListRow;
         rule(c, span(0, 8, y, 1));
-        value(c, span(0, 6, y + 4, 30), repo.id, 23);
+        heading(c, span(0, 6, y + 4, 30), repo.id, 23);
         label(c, span(0, 1, y + 35, 23), orText(repo.language, "--"));
         value(c, span(1, 5, y + 33, 25), orText(repo.description, "No description"), 18);
         eventTime(c, span(6, 2, y + 7, 24), repo.activityAt);
@@ -622,12 +865,12 @@ void newsPage(Canvas &c, const Navigation &n, const NewsData &news) {
     char folio[16];
     std::snprintf(folio, sizeof folio, "%02d / %02d",
                   n.scroll / NewsRows + 1, (news.count + NewsRows - 1) / NewsRows);
-    value(c, span(7, 1, Top + 3, 28), folio, 17, true, Align::Right);
+    uiNumber(c, span(7, 1, Top + 3, 28), folio, 17, Align::Right);
     for (int i = 0; i < NewsRows && i + n.scroll < news.count; ++i) {
         const auto &item = news.rows[i + n.scroll];
         const int y = NewsListY + i * NewsRowHeight;
         rule(c, span(0, 8, y, 1));
-        value(c, span(0, 6, y + 6, 32), item.title, 23);
+        heading(c, span(0, 6, y + 6, 32), item.title, 23);
         if (item.publishedAt)
             eventTime(c, span(6, 2, y + 8, 22), item.publishedAt);
         label(c, span(0, 1, y + 43, 24), item.source);
@@ -677,14 +920,28 @@ void ProductData::record(const char *message) {
 }
 void drawPage(Canvas &c, const Navigation &n, const ProductData &d) {
     const auto &route = Routes[int(n.page)];
-    c.text(span(0, 3, 17, 30), "NIVEA INK", type(21, true));
-    label(c, span(4, 4, 20, 26), sectionName(route.section), Align::Right);
+    const bool isOverview = n.page == Page::Overview;
+    const bool isToday = n.page == Page::Today;
+    const bool isCalendar = n.page == Page::Calendar;
+    const bool isFocus = n.page == Page::Focus;
+    const bool posterChrome = isOverview || n.page == Page::Music || isToday || isCalendar || isFocus;
+    auto wordmark = uiType(22, true);
+    wordmark.spacing = posterChrome ? 4 : 2;
+    c.text(span(0, 3, 16, 31), "NIVEA INK", wordmark);
+    uiLabel(c, span(4, 4, 20, 26), sectionName(route.section), Align::Right);
     rule(c, span(0, 8, 53, 1));
-    label(c, span(0, 5, 62, 24), route.name);
-    c.text(span(0, 8, 85, 42), titles[int(n.page)], type(34, true));
+    if (posterChrome) {
+        overviewCaption(c, {32, 65, 250, 20}, route.name);
+        c.text({32, 84, 300, 36}, titles[int(n.page)], uiType(29, true));
+    } else {
+        uiLabel(c, span(0, 5, 62, 24), route.name);
+        c.text(span(0, 8, 84, 43), titles[int(n.page)], uiType(34, true));
+    }
 
     const Box saved = c.clip;
-    c.clip = intersect(c.clip, Body);
+    const Box content = isCalendar ? Box{32, 103, 896, 390} :
+        isOverview ? Box{32, 88, 896, 400} : Body;
+    c.clip = intersect(c.clip, content);
     switch (n.page) {
     case Page::Overview: overview(c, d); break;
     case Page::Feed: feed(c, n, d); break;
@@ -707,9 +964,29 @@ void drawPage(Canvas &c, const Navigation &n, const ProductData &d) {
     }
     c.clip = saved;
 
-    rule(c, span(0, 8, 490, 1));
-    value(c, span(0, 6, 502, 29),
-          orText(d.footer[int(n.page)], "NIVEA INK / V0.1"), 16);
+    Text footer = orText(d.footer[int(n.page)], "NIVEA INK / V0.1");
+    if (isCalendar)
+        footer = "NIVEA INK / Calendar";
+    if (isFocus)
+        footer = "NIVEA INK / Focus";
+    char todayFooter[192];
+    if (isToday && d.weatherStamp) {
+        const char *divider = std::strstr(footer.data, "    Weather ");
+        if (divider && size_t(divider - footer.data) < footer.size)
+            footer.size = size_t(divider - footer.data);
+        std::snprintf(todayFooter, sizeof todayFooter, "Weather %s  |  %.*s",
+                      d.weatherStamp, int(std::min<size_t>(footer.size, 96)), footer.data);
+        footer = todayFooter;
+    }
+    if (posterChrome) {
+        c.fill({32, 495, 896, 1}, 10);
+        auto style = type(14);
+        style.ink = 6;
+        c.text({32, 508, isToday && scrollLimit(n, d) > 0 ? 675 : 780, 24}, footer, style);
+    } else {
+        rule(c, span(0, 8, 490, 1));
+        value(c, span(0, 6, 502, 29), footer, 16);
+    }
     if (scrollLimit(n, d) > 0)
         label(c, span(6, 1, 502, 28), u8"上下滑动", Align::Right);
     int first = int(n.page), last = first;
@@ -719,7 +996,10 @@ void drawPage(Canvas &c, const Navigation &n, const ProductData &d) {
         ++last;
     char folio[24];
     std::snprintf(folio, sizeof folio, "%02d / %02d", int(n.page) - first + 1, last - first + 1);
-    value(c, span(7, 1, 502, 28), folio, 17, true, Align::Right);
+    if (posterChrome)
+        overviewCaption(c, {878, 508, 50, 24}, folio, Align::Right);
+    else
+        uiNumber(c, span(7, 1, 502, 28), folio, 17, Align::Right);
 }
 void reconcileDetails(Navigation &n, const ProductData &d) {
     if (n.page == Page::Calendar)

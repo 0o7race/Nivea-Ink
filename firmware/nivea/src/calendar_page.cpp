@@ -1,5 +1,6 @@
 #include "calendar_page.h"
 #include "layout.h"
+#include "resources.h"
 #include "services.h"
 #include <algorithm>
 #include <cstdio>
@@ -10,15 +11,19 @@ using namespace Gregorian;
 using namespace Layout;
 
 constexpr YearMonth FallbackMonth{2000, 1};
-constexpr Box Previous = span(4, 1, Top, 44);
-constexpr Box Next = span(5, 1, Top, 44);
-constexpr Box Today = span(6, 2, Top, 44);
+constexpr Box Previous{400, 127, 48, 48};
+constexpr Box Next{448, 127, 48, 48};
+constexpr Box Today{500, 127, 92, 48};
 constexpr int CellWidth = 80;
 constexpr int CellHeight = 39;
 constexpr Box Grid{Margin, 215, CellWidth * DaysPerWeek, CellHeight * GridRows};
-constexpr int EventX = 620, EventWidth = 308;
-constexpr Box PrevEvents{EventX, 444, 75, 35};
-constexpr Box NextEvents{EventX + EventWidth - 75, 444, 75, 35};
+constexpr int EventX = 654, EventWidth = 274;
+constexpr Box PrevEvents{EventX, 448, 76, 44};
+constexpr Box NextEvents{EventX + EventWidth - 76, 448, 76, 44};
+constexpr const char *WeekdayEnglish[] = {"MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY",
+                                          "FRIDAY", "SATURDAY", "SUNDAY"};
+constexpr const char *WeekdayChinese[] = {u8"星期一", u8"星期二", u8"星期三", u8"星期四",
+                                          u8"星期五", u8"星期六", u8"星期日"};
 
 YearMonth monthOf(Date date) { return {date.year, date.month}; }
 
@@ -42,7 +47,7 @@ bool adjacentMonth(YearMonth month, int delta, YearMonth &result) {
 }
 
 void text(Canvas &c, Box box, const char *label, int size, Align align = Align::Left,
-          uint8_t ink = 0, bool bold = false) {
+          uint8_t ink = 0, bool bold = false, const Typeface &face = ProductFont, int tracking = 0) {
     TextStyle style;
     style.size = size;
     style.lineHeight = size + 4;
@@ -50,23 +55,52 @@ void text(Canvas &c, Box box, const char *label, int size, Align align = Align::
     style.ink = ink;
     style.bold = bold;
     style.tabular = true;
+    style.face = &face;
+    style.spacing = tracking;
+    style.ellipsize = true;
     c.text(box, label, style);
 }
 
 void button(Canvas &c, Box box, const char *label, bool enabled) {
-    c.border(box, enabled ? 5 : 11);
-    text(c, {box.x, box.y + 9, box.w, 28}, label, 19, Align::Center, enabled ? 0 : 8);
+    text(c, {box.x, box.y + 12, box.w, 23}, label, 16, Align::Center, enabled ? 0 : 9);
+    c.fill({box.x + 12, box.y + 33, box.w - 24, 1}, enabled ? 8 : 12);
+}
+
+void arrow(Canvas &c, Box box, int direction, bool enabled) {
+    const int x = box.x + box.w / 2, y = box.y + box.h / 2;
+    const uint8_t ink = enabled ? 2 : 10;
+    for (int i = 0; i < 2; ++i) {
+        c.line(x - 5 * direction + i, y - 8, x + 4 * direction + i, y, ink);
+        c.line(x + 4 * direction + i, y, x - 5 * direction + i, y + 8, ink);
+    }
+}
+
+void circle(Canvas &c, int x, int y, int radius, bool filled, uint8_t ink) {
+    const int outer = radius * radius, inner = (radius - 2) * (radius - 2);
+    for (int dy = -radius; dy <= radius; ++dy)
+        for (int dx = -radius; dx <= radius; ++dx) {
+            const int distance = dx * dx + dy * dy;
+            if (distance <= outer && (filled || distance > inner))
+                c.pixel(x + dx, y + dy, ink);
+        }
 }
 
 void eventPanel(Canvas &c, CalendarEvents::View view, Date selected) {
     using CalendarEvents::Status;
-    c.fill({604, 184, 1, 294}, 8);
     char line[64];
+    text(c, {EventX, 103, EventWidth, 21}, "SELECTED DATE", 15, Align::Left, 6,
+         false, OpenSansUiFont, 2);
     if (selected.year) {
-        std::snprintf(line, sizeof line, u8"日程  %04d-%02d-%02d", selected.year, selected.month, selected.day);
-        text(c, {EventX, 184, EventWidth, 27}, line, 21, Align::Left, 0, true);
+        const int day = int(weekday(selected));
+        std::snprintf(line, sizeof line, "%02d", selected.day);
+        text(c, {EventX, 128, EventWidth, 86}, line, 91, Align::Left, 0, false, CalendarNumbers91);
+        text(c, {EventX, 217, EventWidth, 25}, WeekdayEnglish[day], 20,
+             Align::Left, 0, true, OpenSansUiFont, 1);
+        std::snprintf(line, sizeof line, u8"%04d 年 %d 月 %d 日 · %s", selected.year,
+                      selected.month, selected.day, WeekdayChinese[day]);
+        text(c, {EventX, 245, EventWidth, 24}, line, 17, Align::Left, 5);
     } else {
-        text(c, {EventX, 184, EventWidth, 27}, u8"请选择日期", 20);
+        text(c, {EventX, 148, EventWidth, 28}, u8"请选择日期", 20);
         return;
     }
     const char *status = u8"正在读取日程";
@@ -78,18 +112,25 @@ void eventPanel(Canvas &c, CalendarEvents::View view, Date selected) {
     case Status::Cached: status = u8"缓存日程"; break;
     case Status::Loading: break;
     }
-    text(c, {EventX, 213, EventWidth, 23}, status, 16, Align::Left, 5);
     const auto *list = view.list;
-    if (!list)
+    c.fill({EventX, 280, EventWidth, 1}, 10);
+    text(c, {EventX, 294, 180, 22}, u8"当日日程 / AGENDA", 15, Align::Left, 6, false, OpenSansUiFont);
+    if (!list || !list->total) {
+        text(c, {EventX, 328, EventWidth, 28},
+             list && view.status == Status::Cached ? u8"缓存中当日无日程" : status,
+             18, Align::Left, 5);
+        if (list && list->key.offset)
+            button(c, PrevEvents, u8"上一组", true);
         return;
-    if (!list->total && view.status == Status::Cached)
-        text(c, {EventX, 246, EventWidth, 26}, u8"缓存中当日无日程", 18);
+    }
+    std::snprintf(line, sizeof line, u8"共 %u 项日程", unsigned(list->total));
+    text(c, {EventX + 140, 294, 134, 22}, line, 15, Align::Right, 3);
     for (unsigned i = 0; i < list->count; ++i) {
         const auto &event = list->rows[i];
-        const int y = 240 + int(i) * 64;
-        c.fill({EventX, y, EventWidth, 1}, 9);
+        const int y = 322 + int(i) * 42;
+        c.fill({EventX, y, EventWidth, 1}, 11);
         if (event.allDay)
-            text(c, {EventX, y + 4, EventWidth, 20}, event.spans ? u8"全天 · 跨日" : u8"全天", 15);
+            text(c, {EventX, y + 2, EventWidth, 17}, event.spans ? u8"全天 · 跨日" : u8"全天", 13);
         else {
             char a[16], b[16];
             const auto minuteText = [](int minute, char (&out)[16], const char *missing) {
@@ -101,24 +142,24 @@ void eventPanel(Canvas &c, CalendarEvents::View view, Date selected) {
             minuteText(event.start, a, u8"前日");
             minuteText(event.end, b, u8"后续");
             std::snprintf(line, sizeof line, "%s – %s%s", a, b, event.spans ? u8" · 跨日" : "");
-            text(c, {EventX, y + 4, EventWidth, 20}, line, 15);
+            text(c, {EventX, y + 2, EventWidth, 17}, line, 13);
         }
         TextStyle style;
-        style.size = 18;
-        style.lineHeight = 20;
+        style.size = 14;
+        style.lineHeight = 14;
         style.wrap = true;
         style.ellipsize = true;
-        c.text({EventX, y + 23, EventWidth, 40}, event.title, style);
+        style.face = &OpenSansUiFont;
+        c.text({EventX, y + 16, EventWidth, 28}, event.title, style);
     }
-    if (!list->total && !list->key.offset)
-        return;
     const auto offset = unsigned(list->key.offset);
     const auto shown = offset + list->count;
     if (list->count) {
         std::snprintf(line, sizeof line, "%u–%u / %u", offset + 1, shown, unsigned(list->total));
-        text(c, {EventX, 435, EventWidth, 24}, line, 16, Align::Center);
+        text(c, {EventX + 76, 455, EventWidth - 152, 20}, line, 15, Align::Center);
     } else
-        text(c, {EventX, 260, EventWidth, 27}, u8"此组已无日程", 18);
+        text(c, {EventX, 324, EventWidth, 27}, u8"此组已无日程", 18);
+    text(c, {EventX + 76, 475, EventWidth - 152, 16}, status, 12, Align::Center, 6);
     if (offset)
         button(c, PrevEvents, u8"上一组", true);
     if (shown < list->total)
@@ -152,55 +193,52 @@ void draw(Canvas &c, const State &state, const RtcReading &rtc, CalendarEvents::
     const auto month = shownMonth(state, today);
     const auto selected = state.month.year ? state.selected : today;
     YearMonth target;
+    constexpr const char *months[] = {"JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE",
+        "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"};
+    constexpr const char *monthsChinese[] = {u8"一月", u8"二月", u8"三月", u8"四月",
+        u8"五月", u8"六月", u8"七月", u8"八月", u8"九月", u8"十月", u8"十一月", u8"十二月"};
     char title[40];
-    std::snprintf(title, sizeof title, u8"%04d 年 %02d 月", month.year, month.month);
-    text(c, span(0, 4, Top + 2, 42), title, 32, Align::Left, 0, true);
-    button(c, Previous, u8"上个月", adjacentMonth(month, -1, target));
-    button(c, Next, u8"下个月", adjacentMonth(month, 1, target));
+    std::snprintf(title, sizeof title, "%02d", month.month);
+    text(c, {32, 122, 100, 74}, title, 76, Align::Left, 0, false, CalendarNumbers76);
+    text(c, {132, 128, 257, 31}, months[month.month - 1], 23, Align::Left, 0, true, OpenSansUiFont, 2);
+    std::snprintf(title, sizeof title, "%04d / %s", month.year, monthsChinese[month.month - 1]);
+    text(c, {132, 158, 257, 25}, title, 19, Align::Left, 5);
+    arrow(c, Previous, -1, adjacentMonth(month, -1, target));
+    arrow(c, Next, 1, adjacentMonth(month, 1, target));
     button(c, Today, u8"回到今天", today.year != 0);
 
-    constexpr const char *weekdays[] = {u8"星期一", u8"星期二", u8"星期三", u8"星期四",
-                                        u8"星期五", u8"星期六", u8"星期日"};
+    constexpr const char *weekdays[] = {"MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"};
+    c.fill({Grid.x, 197, Grid.w, 1}, 10);
     for (int column = 0; column < DaysPerWeek; ++column)
-        text(c, {Grid.x + column * CellWidth, 186, CellWidth, 24},
-             weekdays[column], 18, Align::Center, 4, true);
+        text(c, {Grid.x + column * CellWidth, 201, CellWidth, 16},
+             weekdays[column], 13, Align::Center, 6, false, OpenSansUiFont, 1);
 
     MonthGrid grid;
     if (buildMonthGrid(month, grid)) {
-        for (int row = 0; row <= GridRows; ++row)
-            c.fill({Grid.x, Grid.y + row * CellHeight, Grid.w, 1}, row == 0 ? 5 : 10);
         for (int i = 0; i < GridSize; ++i) {
             const auto &cell = grid.cells[i];
             const int x = Grid.x + i % DaysPerWeek * CellWidth;
             const int y = Grid.y + i / DaysPerWeek * CellHeight;
             const bool isToday = sameDate(cell.date, today);
             const bool isSelected = sameDate(cell.date, selected);
-            const uint8_t ink = isSelected ? 15 : cell.relation == MonthRelation::Current ? 0 : 8;
-            const Box number{x + 23, y + 3, 38, 33};
+            const uint8_t ink = isSelected ? 15 : cell.relation == MonthRelation::Current ? 2 : 10;
+            const int center = x + CellWidth / 2;
             if (isSelected)
-                c.fill(number, 0);
-            if (isToday) {
-                c.border({x + 3, y + 3, CellWidth - 6, CellHeight - 6}, 0);
-                text(c, {x + 6, y + 11, 16, 19}, u8"今", 14, Align::Left, 0, true);
-            }
+                circle(c, center, y + 17, 16, true, 0);
+            else if (isToday)
+                circle(c, center, y + 17, 16, false, 2);
             char day[3];
             std::snprintf(day, sizeof day, "%d", cell.date.day);
-            text(c, {number.x, number.y + 2, number.w, 30}, day, 25, Align::Center, ink, isSelected);
+            text(c, {x, y + 3, CellWidth, 29}, day, 25, Align::Center, ink, false, OpenSansUiFont);
             if (view.marks && view.marks->marks[i])
-                c.fill({x + 64, y + 16, 7, 7}, 0);
+                circle(c, center, y + 36, 2, true, 0);
         }
     } else {
         text(c, {Grid.x, Grid.y + 28, Grid.w, 36}, u8"超出月份网格范围", 22);
     }
 
-    char selection[40];
-    if (selected.year) {
-        std::snprintf(selection, sizeof selection, u8"已选  %04d-%02d-%02d",
-                      selected.year, selected.month, selected.day);
-        text(c, span(0, 4, 456, 25), selection, 19);
-    }
     if (!today.year)
-        text(c, {Margin + 285, 456, 275, 25}, u8"时钟不可用", 19, Align::Right, 5);
+        text(c, {Margin, 462, Grid.w, 24}, u8"时钟不可用", 16, Align::Left, 5);
     eventPanel(c, view, selected);
 }
 

@@ -1,0 +1,35 @@
+{
+  "source_sha256": "7b8694e0a2e18b559a06001ab79e41f2deae410eb96a5e7027213820aa6a5559",
+  "font": [
+    "Open Sans",
+    "Regular",
+    "Version 1.10",
+    "Licensed under the Apache License, Version 2.0"
+  ],
+  "source_unicode_mappings": 883,
+  "source_glyphs": 939,
+  "pillow": "11.3.0",
+  "freetype": "2.13.3",
+  "em_px": 70,
+  "atlas_bytes": 14321,
+  "metrics_bytes": 256,
+  "codepoints": [
+    "U+0025",
+    "U+002E",
+    "U+0030",
+    "U+0031",
+    "U+0032",
+    "U+0033",
+    "U+0034",
+    "U+0035",
+    "U+0036",
+    "U+0037",
+    "U+0038",
+    "U+0039",
+    "U+003F",
+    "U+0042",
+    "U+004D",
+    "U+2014"
+  ],
+  "stroke_px": 1
+}

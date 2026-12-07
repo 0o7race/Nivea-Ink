@@ -440,6 +440,51 @@ void pages(const char *folder) {
         std::fill(mem.begin(), mem.end(), 255);
         drawPage(c, n, preview);
         saveFrame(std::string(folder) + "/next-reset.pgm", mem.data());
+        const Message sample{"Finished", "completed", "Codex task finished"};
+        preview.messages = &sample;
+        preview.messageCount = 1;
+        preview.music = {};
+        preview.usage.fiveHour = 75;
+        preview.usage.weekly = 17;
+        preview.usage.yesterday = 0;
+        preview.usage.today = -1;
+        preview.localTodayTokens = 12200000;
+        preview.usage.sevenDays = 496900000;
+        preview.usage.lifetime = 1400000000;
+        const int64_t sampleDays[] = {0, 42000000, 72000000, 87000000, 171000000, 124900000, 0};
+        for (int i = 0; i < 7; ++i)
+            preview.usage.daily[i].tokens = sampleDays[i];
+        preview.nextReset = {15 * 60 + 37, 141, false};
+        std::fill(mem.begin(), mem.end(), 255);
+        drawPage(c, n, preview);
+        saveFrame(std::string(folder) + "/overview-design-fixture.pgm", mem.data());
+    }
+    {
+        ProductData preview = d;
+        preview.music = {u8"アディオス", "DAZBEE", "playing", "Spotify.exe"};
+        preview.footer[int(Page::Music)] = u8"Live · Updated 12-07 13:27 UTC+8";
+        n.open(Page::Music);
+        auto render = [&] {
+            std::fill(mem.begin(), mem.end(), 255);
+            drawPage(c, n, preview);
+        };
+        render();
+        assert(c.sample(43, 156) == 15 && c.sample(194, 307) == 2);
+        assert(c.sample(403, 419) == 3);
+        const auto live = mem;
+        if (folder)
+            saveFrame(std::string(folder) + "/music-poster.pgm", mem.data());
+        preview.music.source = "Spotify";
+        render();
+        assert(mem == live);
+        preview.music.source = "Windows Audio";
+        preview.music.playback = "paused";
+        render();
+        assert(mem != live && c.sample(410, 419) == 3);
+        preview.music.playback = "stopped";
+        render();
+        assert(c.sample(410, 419) != 3);
+        std::puts("PASS Music vinyl, Spotify display alias and playback states");
     }
     if (folder) {
         ProductData preview = d;
@@ -463,6 +508,39 @@ void pages(const char *folder) {
         drawPage(c, n, preview);
         assert(mem == unavailable); // No synthetic date, time, or next item on invalid dates.
         saveFrame(std::string(folder) + "/today-unavailable.pgm", mem.data());
+        preview.rtc = d.rtc;
+        preview.rtc.day = 7;
+        preview.rtc.hour = 13;
+        preview.rtc.minute = 36;
+        preview.weather = u8"-2.4 ℃";
+        preview.weatherMetrics[0] = u8"体感 -6 ℃   湿度 79%   风速 7 km/h";
+        preview.weatherMetrics[1] = u8"降水 88%   最高 -2 ℃   最低 -4 ℃";
+        preview.weatherStamp = "live / updated 12-07 13:00 UTC+8";
+        preview.footer[int(Page::Today)] = "Calendar live    Weather live";
+        preview.agenda = u8"暂无日程";
+        preview.nextAgenda = {};
+        preview.forecast[0] = {"12-08", "snow", u8"雪", u8"-1 / -6 ℃", u8"降水 21%"};
+        preview.forecast[1] = {"12-09", "clear", u8"晴", u8"1 / -7 ℃", u8"降水 0%"};
+        preview.forecast[2] = {"12-10", "cloudy", u8"阴", u8"-1 / -7 ℃", u8"降水 2%"};
+        preview.forecast[3] = {"12-11", "cloudy", u8"阴", u8"2 / -8 ℃", u8"降水 0%"};
+        preview.forecast[4] = {"12-12", "snow", u8"雪", u8"0 / -4 ℃", u8"降水 24%"};
+        const char *icons[] = {"clear", "partly_cloudy", "cloudy", "rain", "snow",
+                               "thunderstorm", "fog", "windy", "clear_night"};
+        std::vector<std::vector<uint8_t>> iconPixels;
+        for (const char *code : icons) {
+            preview.weatherCondition = code;
+            std::fill(mem.begin(), mem.end(), 255);
+            drawPage(c, n, preview);
+            std::vector<uint8_t> icon;
+            for (int y = 151; y < 275; ++y)
+                for (int x = 564; x < 688; ++x)
+                    icon.push_back(c.sample(x, y));
+            assert(std::find(icon.begin(), icon.end(), 3) != icon.end());
+            assert(std::find(iconPixels.begin(), iconPixels.end(), icon) == iconPixels.end());
+            iconPixels.push_back(icon);
+            saveFrame(std::string(folder) + "/weather-" + code + ".pgm", mem.data());
+        }
+        std::puts("PASS Today signed temperature, five-day forecast frame and nine distinct weather icons");
     }
     n.open(Page::Today);
     assert(interact(n, {GestureKind::Up, 0, 0}, d) && n.scroll == 1);
@@ -511,24 +589,24 @@ void calendarPage(const char *folder) {
     assert(selected(2024, 2, 29) && n.calendar.month.month == 2);
     const int todayX = Layout::Margin + 3 * 80;
     const int todayY = 215 + 4 * 39;
-    assert(c.sample(todayX + 3, todayY + 3) == 0);    // today outline
-    assert(c.sample(todayX + 40, todayY + 4) == 0);  // selection fill
-    assert(!tap(800, 150));
+    assert(c.sample(todayX + 40, todayY + 1) <= 2);    // today outline
+    assert(c.sample(todayX + 40, todayY + 3) == 0);  // selection fill
+    assert(!tap(546, 150));
     assert(tap(Layout::Margin + 80 + 60, 215 + 3 * 39 + 14)); // February 20
     draw();
     assert(selected(2024, 2, 20) && d.rtc.day == 29);
-    assert(c.sample(todayX + 3, todayY + 3) == 0);
-    assert(c.sample(todayX + 40, todayY + 4) == 15);
-    assert(c.sample(Layout::Margin + 80 + 40, 215 + 3 * 39 + 4) == 0);
+    assert(c.sample(todayX + 40, todayY + 1) <= 2);
+    assert(c.sample(todayX + 40, todayY + 3) == 15);
+    assert(c.sample(Layout::Margin + 80 + 40, 215 + 3 * 39 + 3) == 0);
     preview("calendar-leap-selected.pgm");
 
-    assert(tap(630, 150) && n.calendar.month.month == 3 && selected(2024, 3, 20));
+    assert(tap(472, 150) && n.calendar.month.month == 3 && selected(2024, 3, 20));
     assert(tap(todayX + 60, 225)); // February is still on the physical panel.
     assert(n.calendar.month.month == 2 && selected(2024, 2, 1));
     draw();
     assert(tap(Layout::Margin + 40, 225)); // January spillover cell
     assert(n.calendar.month.month == 1 && selected(2024, 1, 29));
-    assert(tap(800, 150) && selected(2024, 2, 29));
+    assert(tap(546, 150) && selected(2024, 2, 29));
     assert(interact(n, {GestureKind::Right, 500, 200}, d) && n.page == Page::Today);
     assert(selected(2024, 2, 29));
     draw();
@@ -536,7 +614,7 @@ void calendarPage(const char *folder) {
     assert(interact(n, {GestureKind::Left, 300, 200}, d) && n.page == Page::Calendar);
     d.rtc.month = 1;
     d.rtc.day = 1;
-    assert(tap(800, 150));
+    assert(tap(546, 150));
     draw();
     assert(selected(2024, 1, 1));
     for (int month = 1; month <= 12; ++month) {
@@ -545,12 +623,12 @@ void calendarPage(const char *folder) {
         assert(buildMonthGrid(n.calendar.month, expected));
         assert(weekday(expected.cells[0].date) == Weekday::Monday);
         draw();
-        assert(tap(630, 150) && n.calendar.selected.day == 1);
+        assert(tap(472, 150) && n.calendar.selected.day == 1);
     }
     assert(n.calendar.month.year == 2025 && n.calendar.month.month == 1);
-    assert(tap(520, 150));
+    assert(tap(424, 150));
     assert(n.calendar.month.year == 2024 && n.calendar.month.month == 12);
-    assert(tap(800, 150) && selected(2024, 1, 1) && n.calendar.month.month == 1);
+    assert(tap(546, 150) && selected(2024, 1, 1) && n.calendar.month.month == 1);
 
     d.rtc.year = 2026;
     d.rtc.month = 12;
@@ -559,6 +637,24 @@ void calendarPage(const char *folder) {
     n.calendar = {};
     draw();
     preview("calendar-open.pgm");
+    {
+        CalendarEvents::Cache cache;
+        CalendarEvents::Result empty;
+        d.rtc.day = 7;
+        n.calendar = {};
+        reconcileDetails(n, d);
+        empty.key = CalendarPage::request(n.calendar, d.rtc);
+        empty.status = CalendarEvents::Status::Empty;
+        empty.marks[4] = empty.marks[5] = true;
+        cache.apply(empty, 0);
+        d.calendarEvents = &cache;
+        draw();
+        preview("calendar-december.pgm");
+        d.calendarEvents = nullptr;
+        d.rtc.day = 3;
+        n.calendar = {};
+        draw();
+    }
     d.rtc.day = 4;
     draw();
     assert(selected(2026, 12, 3) && d.rtc.day == 4);  // midnight moves today only
@@ -569,15 +665,15 @@ void calendarPage(const char *folder) {
     draw();
     preview("calendar-rtc-unavailable.pgm");
     assert(!n.calendar.month.year && n.calendar.presented.year == 2000);
-    assert(!n.calendar.selected.year && !tap(800, 150));
-    assert(tap(520, 150) && n.calendar.month.year == 1999 && n.calendar.month.month == 12);
+    assert(!n.calendar.selected.year && !tap(546, 150));
+    assert(tap(424, 150) && n.calendar.month.year == 1999 && n.calendar.month.month == 12);
     n.open(Page::Calendar);
     n.calendar = {};
     d.rtc.valid = true;
     d.rtc.month = 2;
     d.rtc.day = 30;
     draw();
-    assert(!n.calendar.selected.year && !tap(800, 150));
+    assert(!n.calendar.selected.year && !tap(546, 150));
     d.rtc.day = 28;
     draw();
     assert(selected(2026, 2, 28));
@@ -590,6 +686,45 @@ void calendarPage(const char *folder) {
         assert(ProductFont.lookup(cp, glyph) && glyph.width > 0);
     }
     std::puts("PASS Calendar 12-month rendering, February 29, selected/today markers, pending frames, RTC fallback and route return");
+}
+
+void focusPoster(const char *folder) {
+    ProductData data;
+    data.focus.dated = true;
+    data.focus.todayMinutes = 7;
+    Navigation nav;
+    nav.open(Page::Focus);
+    std::vector<uint8_t> frame(Canvas::FrameBytes, 255);
+    Canvas c(frame.data());
+    const auto render = [&](const char *name) {
+        std::fill(frame.begin(), frame.end(), 255);
+        drawPage(c, nav, data);
+        if (folder)
+            saveFrame(std::string(folder) + "/" + name + ".pgm", frame.data());
+    };
+    render("focus-poster-ready");
+    assert(c.sample(556, 248) == 12 && c.sample(396, 248) == 12);
+    data.focus.mode = Focus::Mode::Running;
+    data.focus.minutes = 18;
+    render("focus-poster-running");
+    assert(c.sample(556, 248) == 1 && c.sample(396, 248) == 12);
+    data.focus.mode = Focus::Mode::Paused;
+    render("focus-poster-paused");
+    assert(c.sample(556, 248) == 1 && c.sample(396, 248) == 12);
+    data.focus.mode = Focus::Mode::Done;
+    data.focus.completed = true;
+    data.focus.minutes = 0;
+    data.focus.rounds = 1;
+    render("focus-poster-done");
+    assert(c.sample(556, 248) == 1 && c.sample(396, 248) == 1);
+    assert(c.sample(802, 338) == 1 && c.sample(832, 338) == 15);
+    data.focus.phase = Focus::Phase::ShortRest;
+    data.focus.mode = Focus::Mode::Running;
+    data.focus.minutes = 3;
+    data.focus.completed = false;
+    render("focus-poster-rest");
+    assert(c.sample(556, 248) == 1 && c.sample(396, 248) == 12);
+    std::puts("PASS Focus poster ready, elapsed minute arc, pause, completion and rest");
 }
 void newsPage(const char *folder, const char *sample) {
     Navigation n;
@@ -830,17 +965,68 @@ void application(const char *folder) {
     assert(draws == previous + 1 && completed == previous && Application::data().refreshes == completed);
 }
 } // namespace
+void uiTypography() {
+    Glyph glyph{};
+    const char32_t letters[] = U"éèêÉëàçÇœŒÆŸ«»’–—€";
+    for (char32_t cp : letters)
+        if (cp)
+            assert(OpenSansUiFont.lookup(cp, glyph) && glyph.width > 0);
+    std::vector<uint8_t> pixels(Canvas::FrameBytes, 0xff);
+    Canvas c(pixels.data());
+    TextStyle numerals;
+    numerals.tabular = true;
+    numerals.face = &OverviewNumbers70;
+    numerals.size = 70;
+    assert(c.measure("99.9%", numerals) <= 205);
+    assert(c.measure("100.0%", numerals) > 205);
+    numerals.face = &OverviewNumbers60;
+    numerals.size = 60;
+    assert(c.measure("100.0%", numerals) <= 205);
+    TextStyle ui;
+    ui.face = &OpenSansUiFont;
+    ui.tabular = true;
+    assert(c.measure("111", ui) == c.measure("888", ui));
+    assert(c.measure(u8"News 中文", ui) > c.measure("News ??", ui));
+    Text jp(u8"日本語のニュース");
+    jp.language = TextLanguage::Japanese;
+    TextStyle body;
+    body.face = &JapaneseProductFont;
+    c.text({0, 0, 400, 32}, jp, body);
+    const auto japanese = pixels;
+    std::fill(pixels.begin(), pixels.end(), 0xff);
+    c.text({0, 0, 400, 32}, jp, ui);
+    assert(pixels == japanese);
+    const char *samples[] = {u8"La Bohème", u8"Je t’aime, même après toutes ces années.",
+        u8"Cœur, Noël, français, œuvre, déjà vu.", u8"« Déjà vu » – ÆŒŸ"};
+    ui.ellipsize = true;
+    for (const char *sample : samples) {
+        std::fill(pixels.begin(), pixels.end(), 0xff);
+        c.text({8, 8, 70, 29}, sample, ui);
+        bool visible = false;
+        for (int y = 0; y < 40; ++y)
+            for (int x = 0; x < 82; ++x)
+                if (c.sample(x, y) != 15) {
+                    assert(x >= 8 && x < 78 && y >= 8 && y < 37);
+                    visible = true;
+                }
+        assert(visible);
+    }
+    std::puts("PASS Open Sans French coverage, tabular digits, CJK fallback and clipped titles");
+}
+
 int main(int argc, char **argv) {
     if (argc == 4 && !strcmp(argv[1], "--news-check")) {
         navigation();
         newsPage(argv[2], argv[3]);
         return 0;
     }
+    uiTypography();
     mixedText();
     geometry();
     navigation();
     pages(argc > 1 ? argv[1] : nullptr);
     calendarPage(argc > 1 ? argv[1] : nullptr);
+    focusPoster(argc > 1 ? argv[1] : nullptr);
     newsPage(argc > 1 ? argv[1] : nullptr, argc > 2 ? argv[2] : nullptr);
     application(argc > 1 ? argv[1] : nullptr);
     std::puts("PASS: pixel packing, clipping, image formats and dithering, text, 13 routes and "

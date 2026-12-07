@@ -102,9 +102,9 @@ int main(int argc, char **argv) {
     assert(ready.rows[1].start == -1 && ready.rows[1].end == 60);
     assert(std::string(ready.rows[2].title).find(u8"…") != std::string::npos);
     render("calendar-multi");
-    assert(canvas.sample(32 + 3 * 80 + 65, 215 + 17) == 0);
-    assert(canvas.sample(32 + 4 * 80 + 65, 215 + 17) == 15);
-    assert(canvas.sample(32 + 6 * 80 + 65, 215 + 5 * 39 + 17) == 0);
+    assert(canvas.sample(32 + 3 * 80 + 40, 215 + 36) == 0);
+    assert(canvas.sample(32 + 4 * 80 + 40, 215 + 36) == 15);
+    assert(canvas.sample(32 + 6 * 80 + 40, 215 + 5 * 39 + 36) == 0);
     const auto click = [&](int x, int y) { return interact(nav, {GestureKind::Tap, x, y}, ui); };
     assert(click(890, 462) && key().offset == 3);
     assert(cache.view(key(), ticks).marks && !cache.view(key(), ticks).list);
@@ -122,7 +122,7 @@ int main(int argc, char **argv) {
     assert(click(32 + 4 * 80 + 40, 225) && key().day == original.day + 1 && key().offset == 0);
     ingest("empty", key(), Status::Empty);
     render("calendar-empty");
-    assert(click(800, 150) && key() == original);
+    assert(click(546, 150) && key() == original);
     assert(interact(nav, {GestureKind::Right, 250, 250}, ui) && nav.page == Page::Today);
     assert(interact(nav, {GestureKind::Left, 250, 250}, ui) && key() == original);
     // The final grid cell belongs to February. Tapping it switches the 42-cell range.
@@ -134,8 +134,8 @@ int main(int argc, char **argv) {
         Glyph glyph;
         assert(!cp || ProductFont.lookup(cp, glyph));
     }
-    assert(click(630, 150) && nav.calendar.month.month == 3);
-    assert(click(800, 150) && key() == original);
+    assert(click(472, 150) && nav.calendar.month.month == 3);
+    assert(click(546, 150) && key() == original);
 
     Result removed = ready;
     removed.status = Status::Unconfigured;

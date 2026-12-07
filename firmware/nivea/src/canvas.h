@@ -27,6 +27,7 @@ struct Typeface {
     bool (*lookup)(uint32_t codepoint, Glyph &out);
 };
 extern const Typeface ProductFont, JapaneseProductFont;
+extern const Typeface OpenSansUiFont, JapaneseOpenSansUiFont;
 // Protocol text carries an explicit byte length and may contain embedded NUL.
 enum class TextLanguage : uint8_t { Unspecified, Chinese, Japanese };
 struct Text {

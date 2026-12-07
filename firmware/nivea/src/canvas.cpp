@@ -261,7 +261,8 @@ Line fitEllipsis(const char *first, const char *last, int limit, const TextStyle
 }
 // Decisions apply to a single text run. Unlabelled Han-only runs use SC.
 TextStyle regionalStyle(Text run, TextStyle style) {
-    if (style.face != &ProductFont || run.language == TextLanguage::Chinese)
+    const bool ui = style.face == &OpenSansUiFont;
+    if ((!ui && style.face != &ProductFont) || run.language == TextLanguage::Chinese)
         return style;
     bool japanese = run.language == TextLanguage::Japanese;
     const char *p = run.data, *end = p + run.size;
@@ -270,7 +271,7 @@ TextStyle regionalStyle(Text run, TextStyle style) {
         japanese = between(cp, 0x3041, 0x3096) || between(cp, 0x30a1, 0x30fa);
     }
     if (japanese)
-        style.face = &JapaneseProductFont;
+        style.face = ui ? &JapaneseOpenSansUiFont : &JapaneseProductFont;
     return style;
 }
 } // namespace

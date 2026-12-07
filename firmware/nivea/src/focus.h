@@ -6,6 +6,9 @@ constexpr uint32_t Minute = 60000;
 constexpr uint32_t Day = 24 * 60 * Minute;
 constexpr int64_t NoWall = INT64_MIN;
 enum class Phase : uint8_t { Work, ShortRest, LongRest };
+constexpr unsigned phaseMinutes(Phase phase, unsigned preset) {
+    return phase == Phase::Work ? preset : phase == Phase::ShortRest ? 5u : 15u;
+}
 enum class Mode : uint8_t { Ready, Running, Paused, Done, Recovery };
 enum class Command { None, Set25, Set45, Set60, Set90, Start, Pause, Resume, End, Skip, Confirm };
 enum class Read { Missing, Found, Failed };
